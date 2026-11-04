@@ -44,6 +44,7 @@ import {
   Redo2,
   RotateCcw,
   Save,
+  Settings2,
   Shield,
   Trash2,
   Undo2,
@@ -247,6 +248,8 @@ import {
   type LayoutRect,
 } from "./workspace-bounds";
 import { bindTopologyWheelZoom, scrollForZoomAnchor, topologyWheelZoom, viewportZoomAnchor, type ViewportZoomAnchor } from "./topology-zoom";
+import { HarnessSchematic, HarnessViewTabs } from "./HarnessSchematic";
+import { DEFAULT_REPORT_EXPORT_OPTIONS, type ReportExportOptions } from "./report-export-options";
 
 interface ValidationResult {
   errors: string[];
@@ -912,6 +915,7 @@ export function HarnessStudio() {
   >([]);
   const [pendingPort, setPendingPort] = useState<PortRef | null>(null);
   const [zoom, setZoom] = useState(0.9);
+  const [schematicView, setSchematicView] = useState(false);
   const [showGrid, setShowGrid] = useState(true);
   const [snapToGridEnabled, setSnapToGridEnabled] = useState(true);
   const [activeOutput, setActiveOutput] = useState<"preview" | "yaml">(
@@ -950,6 +954,9 @@ export function HarnessStudio() {
   const [dirty, setDirty] = useState(false);
   const [reportExporting, setReportExporting] = useState(false);
   const [pdfExporting, setPdfExporting] = useState(false);
+  // There is no saved report-preferences store; keep both exports synchronized
+  // across menu openings and project changes without touching project autosave.
+  const [reportExportOptions, setReportExportOptions] = useState<ReportExportOptions>({ ...DEFAULT_REPORT_EXPORT_OPTIONS });
   const [onshapeExportOpen, setOnshapeExportOpen] = useState(false);
   const [onshapeWarningsAcknowledged, setOnshapeWarningsAcknowledged] =
     useState(false);
@@ -1405,6 +1412,7 @@ export function HarnessStudio() {
       setHarnessView("notes");
       setProjectFilesOpen(false);
       setPropertyEditorOpen(false);
+      setSchematicView(false);
       setAutosaveBlocked(false);
       setPendingPort(null);
       setDirty(markDirty);
@@ -1512,6 +1520,8 @@ export function HarnessStudio() {
         if (event.shiftKey) redo();
         else undo();
       }
+      // The schematic edits presentation only; topology copy/delete stays in its view.
+      if (schematicView) return;
       if (
         !isEditing &&
         (event.metaKey || event.ctrlKey) &&
@@ -1563,6 +1573,7 @@ export function HarnessStudio() {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
+    schematicView,
     projectFilesOpen,
     propertyEditorOpen,
     copySelection,
@@ -2457,7 +2468,7 @@ export function HarnessStudio() {
       const diagramSvg = await requestReportDiagram();
       const report = buildHarnessReportModel(project, diagramSvg);
       downloadText(
-        renderHarnessReportHtml(report),
+        renderHarnessReportHtml(report, reportExportOptions),
         htmlReportFilenameForTitle(project.title),
         "text/html;charset=utf-8",
       );
@@ -2489,6 +2500,7 @@ export function HarnessStudio() {
       const result = await downloadHarnessPdf(
         report,
         pdfReportFilenameForTitle(project.title),
+        reportExportOptions,
       );
       setNotice(
         result.warnings.length
@@ -3072,6 +3084,16 @@ export function HarnessStudio() {
               <FileDown size={16} />
             )}
           </button>
+          <details className="tools-menu report-export-settings" onKeyDown={(event) => {
+            if (event.key === "Escape") { event.stopPropagation(); event.currentTarget.open = false; event.currentTarget.querySelector("summary")?.focus(); }
+          }}>
+            <summary className="icon-button" aria-label="Report export options" title="Options for HTML and PDF reports"><Settings2 size={16} /></summary>
+            <div role="group" aria-label="Report export settings">
+              <label><input type="checkbox" checked={reportExportOptions.includeHarnessSchematic !== false}
+                disabled={reportExporting || pdfExporting}
+                onChange={(event) => { const includeHarnessSchematic = event.target.checked; setReportExportOptions(previous => ({ ...previous, includeHarnessSchematic })); }} />Include Harness Schematic</label>
+            </div>
+          </details>
           <button
             className="icon-button"
             onClick={() => yamlInputRef.current?.click()}
@@ -3101,7 +3123,7 @@ export function HarnessStudio() {
           <button
             className="icon-button"
             onClick={copySelection}
-            disabled={selectedIds.length === 0}
+            disabled={schematicView || selectedIds.length === 0}
             aria-label="Copy selected components"
             title="Copy selected components (⌘/Ctrl+C)"
           >
@@ -3110,7 +3132,7 @@ export function HarnessStudio() {
           <button
             className="icon-button"
             onClick={pasteSelection}
-            disabled={!hasClipboard}
+            disabled={schematicView || !hasClipboard}
             aria-label="Paste copied components"
             title="Paste copied components (⌘/Ctrl+V)"
           >
@@ -3168,7 +3190,7 @@ export function HarnessStudio() {
       </header>
 
       <div className="workspace">
-        <aside className="palette-panel">
+        <aside className="palette-panel" hidden={schematicView}>
           <div className="panel-heading">
             <div>
               <span className="eyebrow">Build</span>
@@ -3273,11 +3295,11 @@ export function HarnessStudio() {
           </button>
         </aside>
 
-        <section className="canvas-section">
+        <section className="canvas-section" hidden={schematicView}>
           <div className="canvas-toolbar">
             <div className="canvas-context">
               <span className="status-dot" />
-              <strong>Harness topology</strong>
+              <HarnessViewTabs schematic={false} onChange={setSchematicView} />
               <span>
                 {project.components.length} components · {project.links.length}{" "}
                 terminations
@@ -3859,7 +3881,12 @@ export function HarnessStudio() {
           </div>
         </section>
 
-        <aside className="inspector-panel">
+        {schematicView && <HarnessSchematic key={project.projectId} project={project}
+          onLayoutChange={schematicLayout => commitProject({ ...project, schematicLayout }, "Harness Schematic layout updated.")}
+          onTopology={() => setSchematicView(false)} onUndo={undo} onRedo={redo}
+          canUndo={historyState.canUndo} canRedo={historyState.canRedo} />}
+
+        <aside className="inspector-panel" hidden={schematicView}>
           <div className="panel-heading inspector-heading">
             <div>
               <span className="eyebrow">Inspect</span>

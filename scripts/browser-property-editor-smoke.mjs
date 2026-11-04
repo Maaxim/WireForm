@@ -85,7 +85,16 @@ try {
   await command("Emulation.setDeviceMetricsOverride", { width: 1700, height: 1050, deviceScaleFactor: 1, mobile: false });
   await command("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: output });
   await saved(); await evaluate("window.confirm=()=>true");
-  if (process.argv.includes("--topology-zoom")) {
+  if (process.argv.includes("--report-options")) {
+    const { runReportOptionChecks } = await import("./browser-report-options-smoke.mjs");
+    await runReportOptionChecks({ command, evaluate, click, load, saved, readProject, flush, output, exceptions });
+  } else if (process.argv.includes("--schematic-components")) {
+    const { runSchematicComponentChecks } = await import("./browser-schematic-components-smoke.mjs");
+    await runSchematicComponentChecks({ command, evaluate, click, load, saved, readProject, waitFor, flush, output, exceptions });
+  } else if (process.argv.includes("--schematic")) {
+    const { runSchematicChecks } = await import("./browser-schematic-smoke.mjs");
+    await runSchematicChecks({ command, evaluate, click, load, saved, readProject, waitFor, flush, key, output, exceptions });
+  } else if (process.argv.includes("--topology-zoom")) {
     const { runTopologyZoomChecks } = await import("./browser-topology-zoom-smoke.mjs");
     await runTopologyZoomChecks({ command, evaluate, click, load, saved, readProject, flush, output, exceptions });
   } else if (process.argv.includes("--insulation")) {

@@ -1,5 +1,6 @@
 import { normalizeProjectAttachments } from "./project-files.ts";
 import { readOptionalNonNegativeNumber } from "./numeric-property.ts";
+import { normalizeSchematicLayout, type HarnessSchematicLayout } from "./schematic-layout.ts";
 
 export const PROJECT_SCHEMA_VERSION = 5 as const;
 export const PROJECT_FILE_FORMAT = "wireform-project";
@@ -178,6 +179,8 @@ export interface HarnessProject {
   notes: string;
   harnessImages: HarnessImage[];
   attachments?: ProjectAttachment[];
+  /** Presentation geometry only; electrical connectivity stays in components/links. */
+  schematicLayout?: HarnessSchematicLayout;
   components: HarnessComponent[];
   links: TopologyLink[];
   twistedPairs: TwistedPair[];
@@ -1013,6 +1016,7 @@ export function normalizeProject(value: unknown): ParsedProjectFile {
     }];
   });
 
+  const schematicLayout = normalizeSchematicLayout(rawProject.schematicLayout);
   const project: HarnessProject = {
     schemaVersion: PROJECT_SCHEMA_VERSION,
     projectId: textValue(rawProject.projectId, createId("project"), 240),
@@ -1021,6 +1025,7 @@ export function normalizeProject(value: unknown): ParsedProjectFile {
     company: textValue(rawProject.company, "", 500),
     notes: textValue(rawProject.notes, "", MAX_TEXT),
     harnessImages: normalizeHarnessImages(rawProject.harnessImages),
+    ...(schematicLayout ? { schematicLayout } : {}),
     ...(rawProject.attachments !== undefined
       ? { attachments: normalizeProjectAttachments(rawProject.attachments) }
       : {}),

@@ -256,6 +256,81 @@ does not retain pair pitch or direction and WireViz import cannot reconstruct
 the relationship. Individual User Library wire templates likewise do not embed
 half of a project-level pair.
 
+## Harness Schematic
+
+Switch from **Harness Topology** to **Harness Schematic** in the canvas toolbar
+for a grouped assembly view. Each cable, bundle, or standalone wire appears once;
+shared multi-connector groups use movable inferred junctions. Separate physical
+groups stay separate. Dashed logical links and diagnostics identify relationships
+whose physical grouping cannot be determined from the flat source model.
+
+Drag connector boxes or junctions to arrange the drawing. Drag the background to
+pan; use **Ctrl + wheel**, the zoom buttons, or **Fit** to navigate. **Auto Layout**
+replaces manual positions with a deterministic starting layout. Layout changes
+use the existing project undo/redo and autosave. Opening, zooming, and panning
+do not change the project. Connectivity is derived and cannot be edited in this
+view; return to Harness Topology for electrical edits.
+
+Only presentation coordinates are stored in optional
+`project.schematicLayout` (layout version 1), independently of topology positions.
+Old projects need no new fields. Surviving source IDs retain manual positions;
+new elements receive initial positions and stale keys are ignored. Schematic
+geometry is used by the schematic sections in HTML/PDF reports and is excluded
+from BOM, Onshape CSV, and WireViz YAML.
+
+Junction positions and drawn line lengths are not physical measurements. The
+initial layout is a heuristic; dense graphs may need manual rearrangement.
+Nested containment is not stored by the current model, so ambiguous connected
+cable/bundle groups are identified as logical. Phase 2 adds the assembly overlays
+and report integration described below. Dimension annotations remain deferred.
+
+See [the Phase 1 specification and implementation notes](docs/features/harness-schematic-phase1.md).
+Run `npm run test:schematic` for focused checks; the production-browser workflow
+is `node --experimental-strip-types scripts/browser-property-editor-smoke.mjs --schematic`.
+
+### Assembly components and reports
+
+Existing connector/cable/bundle/wire **Additional components** appear automatically
+in the schematic. Ferrites, labels, heat shrinks, sleeves and ties have distinct
+symbols; other types use a generic marker. The existing PN/name/type supplies
+the label, with no new reference numbering. Selected-conductor components use
+scoped callouts rather than sleeves around the whole cable. Connector-owned and
+termination-scoped components attach to the resolved connector(s). Both-end
+instances remain one callout with their source quantity. Unknown or ambiguous
+targets appear in **Unplaced components** and the report legend.
+
+Drag an inline marker along its path, or drag a label/callout to adjust its display
+offset. These changes never edit the source association, quantity, installation
+offset or piece length. Optional `schematicLayout.componentPresentation` records
+use owner + existing instance IDs and validated semantic anchor IDs; compatible
+positions survive source renames and connector moves. Changed targets reset to
+defaults. **Auto Layout** also resets symbol presentation. **Show assembly
+components** is a temporary editor toggle; reports include the complete assembly.
+
+HTML and native PDF include a **Harness Schematic** section and a compact legend
+with names, types, part numbers, calculated quantities/units, targets and location
+status. They share the editor's scene geometry and SVG primitives, using saved
+layout independently of current screen zoom/pan. HTML provides a script-free
+full-size/scroll view. PDF retains vector paths/text and adds labeled focus pages
+when the overview would become too small; complete labels are covered by at least
+one focus view and full text remains in the legend. Existing export validation
+continues to reject invalid harness data.
+
+The **Report export options** control beside the HTML/PDF toolbar buttons has
+an **Include Harness Schematic** checkbox, enabled by default. Turning it off
+omits the whole section, contents link, legend and PDF detail pages. The same
+choice applies to both formats and survives closing/reopening the options menu
+for the current editor session. There is no saved report-preferences store;
+reloading WireForm restores the enabled default. This setting does not modify
+the project or its schematic layout.
+
+Use `node --experimental-strip-types scripts/browser-property-editor-smoke.mjs
+--schematic-components` for the production UI/export regression, and
+`node --experimental-strip-types scripts/render-schematic-reports.mjs` to generate
+sample HTML/PDF/SVG reports and render actual PDF pages locally for inspection.
+The latter uses PDF.js's locally installed optional canvas package for verification.
+See [the Phase 2 specification and implementation notes](docs/features/harness-schematic-phase2.md).
+
 ## Harness Property Editor
 
 Wire, bundle and multicore-cable inspectors also expose **Insulation Thickness**

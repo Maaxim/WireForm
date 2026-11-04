@@ -202,7 +202,7 @@ test("PDF uses sanitized diagram SVG as vector input and embeds valid connector 
   const definition = pdfReport.buildHarnessPdfDocument(report);
   const diagramLayout = pdfReport.choosePdfDiagramLayout(report.diagramSvg);
   const svgNodes = findNodes(definition.content, (node) => typeof node.svg === "string");
-  assert.equal(svgNodes.length, 1);
+  assert.ok(svgNodes.length >= 2, "original diagram and shared schematic are vector inputs");
   assert.equal(svgNodes[0].svg, report.diagramSvg);
   assert.deepEqual(svgNodes[0].fit, diagramLayout.fit);
 

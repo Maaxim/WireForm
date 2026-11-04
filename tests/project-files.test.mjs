@@ -259,6 +259,24 @@ test("conductor insulation remains absent from reports, BOM and standard WireViz
   assert.deepEqual(output(), before);
 });
 
+test("schematic geometry affects its report drawing but never BOM, Onshape or WireViz", () => {
+  const project = harness(), wireviz = wirevizBuilder();
+  const output = () => {
+    const data = report.buildHarnessReportModel(project, SVG);
+    return { model: JSON.stringify(data), html: report.renderHarnessReportHtml(data), pdf: JSON.stringify(pdf.buildHarnessPdfDocument(data)),
+      bom: bom.serializeBomCsv(bom.buildBomRows(project)), wireviz: YAML.stringify(wireviz(project)),
+      onshape: onshape.serializeOnshapeCableWireCsv(onshape.buildOnshapeCableWireExport(project).rows) };
+  };
+  const before = output();
+  const connector = project.components.find(component => model.CONNECTOR_KINDS.includes(component.kind));
+  project.schematicLayout = { version: 1, connectorPositions: { [connector.id]: { x: -500, y: 125.75 }, "SCHEMATIC-ONLY-SENTINEL": { x: 0, y: 0 } }, junctionPositions: {} };
+  const after = output();
+  assert.notEqual(after.html, before.html); assert.notEqual(after.pdf, before.pdf);
+  assert.equal(after.bom, before.bom); assert.equal(after.onshape, before.onshape); assert.equal(after.wireviz, before.wireviz);
+  assert.ok(!after.html.includes("SCHEMATIC-ONLY-SENTINEL")); assert.ok(model.serializeProjectFile(project).includes("SCHEMATIC-ONLY-SENTINEL"));
+  assert.deepEqual(reopen(project).schematicLayout, project.schematicLayout);
+});
+
 test("editor retains file management while previews use a separate local viewer", async () => {
   const dialog = await readFile(new URL("../app/ProjectFilesDialog.tsx", import.meta.url), "utf8");
   const viewer = await readFile(new URL("../app/ProjectFileViewer.tsx", import.meta.url), "utf8");

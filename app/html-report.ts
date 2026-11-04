@@ -62,6 +62,9 @@ import {
   type ReportColumnLayout,
 } from "./report-table-layout.ts";
 import { getEffectiveBundleConductorLength } from "./bundle-conductors.ts";
+import { buildHarnessSchematicScene, renderSchematicSvg, SCHEMATIC_LOCATION_NOTE, type HarnessSchematicScene } from "./schematic-scene.ts";
+import type { PlacedSchematicAnnotation } from "./schematic-scene.ts";
+import { shouldIncludeHarnessSchematic, type ReportExportOptions } from "./report-export-options.ts";
 
 export interface ReportProjectMetadata {
   title: string;
@@ -197,6 +200,7 @@ export interface ReportHarnessImage {
 export interface HarnessReportModel {
   project: ReportProjectMetadata;
   diagramSvg: string;
+  schematic: HarnessSchematicScene;
   connectionMapping: ReportConnectionMappingRow[];
   connectors: ReportConnector[];
   cables: ReportCable[];
@@ -741,6 +745,7 @@ const SVG_ATTRIBUTES = new Set([
   "y2",
   "cx",
   "cy",
+  "r",
   "rx",
   "ry",
   "font-family",
@@ -891,6 +896,7 @@ export function buildHarnessReportModel(
       schemaVersion: project.schemaVersion,
     },
     diagramSvg: prepareHarnessDiagramSvg(project, diagramSvg),
+    schematic: buildHarnessSchematicScene(project),
     connectionMapping: buildConnectionMappingRows(project),
     connectors: buildConnectors(project),
     cables: buildCables(project),
@@ -1404,12 +1410,32 @@ const REPORT_CSS = `
 *{box-sizing:border-box}body{margin:0;background:#eef1f3}header,main{width:min(1500px,calc(100% - 32px));margin:0 auto}header{padding:32px 0 20px}main{padding-bottom:48px}h1{font-size:2rem;margin:0 0 8px;letter-spacing:-.02em}h2{font-size:1.45rem;margin:0 0 16px;border-bottom:2px solid #1f6f78;padding-bottom:8px}h3{font-size:1.15rem;margin:0 0 14px}h3 span{font-weight:400;color:#62717d;margin-left:8px}h4{margin:18px 0 8px}.subtitle{color:#52616d;margin:0}.report-section,.connector-card{background:#fff;border:1px solid #ccd4d9;border-radius:8px;padding:20px;margin:0 0 20px;box-shadow:0 1px 3px #14212b12}.toc{background:#f7f9fa;border:1px solid #d8dfe3;border-radius:6px;padding:12px 16px;margin-top:20px}.toc strong{margin-right:12px}.toc a{color:#125d67;margin-right:14px}.metadata{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:18px 0}.metadata.compact{margin:0;align-content:start}.metadata div{border-left:3px solid #86a8ad;padding-left:9px}.metadata dt{font-size:.72rem;text-transform:uppercase;letter-spacing:.06em;color:#667783}.metadata dd{margin:2px 0 0;font-weight:600}.diagram{overflow:auto;text-align:center;background:#fff}.diagram svg{display:block;max-width:100%;height:auto;margin:0 auto}.connector-overview{display:grid;grid-template-columns:minmax(260px,1fr) auto;gap:20px;align-items:start}figure{margin:0}figure img{display:block;max-width:260px;max-height:180px;width:auto;height:auto;border:1px solid #d6dde1;border-radius:5px}figcaption{font-size:.75rem;color:#6c7880;margin-top:4px;max-width:260px}.cable-components{margin-top:18px;padding-top:16px;border-top:1px solid #dce3e6}.cable-components h3{margin-bottom:8px}.table-wrap{overflow-x:auto;max-width:100%}table{width:100%;border-collapse:collapse;font-size:.86rem}.report-table{table-layout:auto}.report-col-compact{width:1%}.report-col-content{width:1%}.report-col-flex{width:auto}.report-nowrap{white-space:nowrap;overflow-wrap:normal}.report-prefer-nowrap{white-space:nowrap;overflow-wrap:normal}.report-col-flex{overflow-wrap:anywhere}th,td{border:1px solid #d5dce0;padding:7px 8px;text-align:left;vertical-align:top;white-space:pre-wrap;overflow-wrap:anywhere}th{background:#e9eff1;color:#253640;font-size:.76rem;text-transform:uppercase;letter-spacing:.035em}th.report-nowrap,td.report-nowrap,th.report-prefer-nowrap,td.report-prefer-nowrap{white-space:nowrap;overflow-wrap:normal}tbody tr:nth-child(even){background:#f8fafb}.number{text-align:right;font-variant-numeric:tabular-nums}.muted,.empty{color:#74818a}.notes,.harness-notes{white-space:pre-wrap;background:#f7f9fa;border-left:3px solid #89aeb3;padding:9px 11px}.harness-notes{margin:0;line-height:1.55}.wire-color-value{display:inline-flex;align-items:center;gap:6px;max-width:100%;white-space:nowrap}.wire-color-swatch{display:inline-block;flex:0 0 auto;width:38px;height:12px;border:1px solid #66777e;border-radius:3px;box-shadow:0 0 0 1px #ffffffbf inset}.report-footer{font-size:.78rem;color:#64737d;text-align:center;margin-top:28px}
 .mapping-note{margin:-6px 0 12px;color:#64737d;font-size:.82rem}.connection-conductor{display:inline-flex;align-items:center;gap:6px}.connection-conductor .wire-color-swatch{width:28px}.harness-images{padding-bottom:8px}.harness-image{margin:0 0 28px;padding:0 0 24px;border-bottom:1px solid #dce3e6;text-align:center}.harness-image:last-child{border-bottom:0;margin-bottom:0}.harness-image h3{text-align:left}.harness-image img{display:block;width:auto;height:auto;max-width:100%;max-height:760px;object-fit:contain;margin:0 auto;border:1px solid #ccd4d9;border-radius:5px}.harness-image figcaption{max-width:none;margin:10px auto 0;text-align:left;white-space:pre-wrap;font-size:.9rem;color:#455661}
 @page{size:auto;margin:12mm}
+#schematic-full-size:checked ~ .schematic-report-diagram svg{max-width:none}.schematic-size-toggle{margin:0 6px 12px 0}.schematic-size-toggle+label{font-size:.8rem;color:#52616d}@media print{.schematic-size-toggle,.schematic-size-toggle+label{display:none}#schematic-full-size:checked ~ .schematic-report-diagram svg{max-width:100%}}
 @media print{:root{font-size:10pt}body{background:#fff}header,main{width:100%}header{padding-top:0}.toc{display:none}.report-section,.connector-card{box-shadow:none;border-color:#aeb9bf;border-radius:0;padding:12px;margin-bottom:12px;break-inside:auto}h1,h2,h3,h4{break-after:avoid}.connector-overview,figure,.metadata,.notes{break-inside:avoid}thead{display:table-header-group}tr{break-inside:avoid}table{font-size:8pt}th,td{padding:4px 5px}.diagram{overflow:visible;break-inside:avoid}.diagram svg{max-width:100%;max-height:175mm}figure img{max-width:55mm;max-height:40mm}.connector-card{break-before:auto}.connector-card+ .connector-card{break-before:page}.report-footer{display:none}}
 @media print{.harness-images{break-before:page}.harness-image{break-inside:avoid}.harness-image img{max-width:100%;max-height:220mm}}
 @media(max-width:700px){header,main{width:min(100% - 16px,1500px)}.connector-overview{grid-template-columns:1fr}figure img{max-width:100%}.report-prefer-nowrap,.report-prefer-nowrap .wire-color-value{white-space:normal;overflow-wrap:anywhere}}
 `;
 
-export function renderHarnessReportHtml(model: HarnessReportModel) {
+export function renderSchematicReportSection(scene: HarnessSchematicScene) {
+  const columns: Array<TableColumn<PlacedSchematicAnnotation>> = [
+    { heading: "Reference / name", value: row => row.label, layout: contentColumn() },
+    { heading: "Type", value: row => row.type, layout: contentColumn() },
+    { heading: "Part number", value: row => row.partNumber, layout: contentColumn(), optional: true },
+    { heading: "Qty", value: row => row.quantityDisplay, layout: compactColumn() },
+    { heading: "Attached to / scope", value: row => row.target, layout: flexColumn() },
+    { heading: "Location status", value: row => row.anchorPoint ? row.status : `Unplaced: ${row.status}`, layout: flexColumn() },
+  ];
+  return `<section class="report-section" id="harness-schematic"><h2>Harness Schematic</h2>
+<p>${escapeHtml(SCHEMATIC_LOCATION_NOTE)}</p>
+${scene.graph.connectors.length || scene.graph.groups.length ? `<input type="checkbox" id="schematic-full-size" class="schematic-size-toggle"><label for="schematic-full-size">Full-size drawing (scroll to inspect)</label><div class="diagram schematic-report-diagram">${renderSchematicSvg(scene)}</div>` : '<p class="empty">No harness components are defined.</p>'}
+${scene.annotations.length ? `<h3>Assembly Components</h3>${renderTable(scene.annotations, columns, "")}` : ""}
+${scene.annotations.some(row => !row.anchorPoint) ? `<h3>Unplaced Components</h3><ul>${scene.annotations.filter(row => !row.anchorPoint).map(row => `<li>${escapeHtml(`${row.label} · ${row.target} · ${row.status}`)}</li>`).join("")}</ul>` : ""}
+${scene.diagnostics.length ? `<h3>Schematic Diagnostics</h3><ul>${scene.diagnostics.map(message => `<li>${escapeHtml(message)}</li>`).join("")}</ul>` : ""}
+</section>`;
+}
+
+export function renderHarnessReportHtml(model: HarnessReportModel, options: ReportExportOptions = {}) {
+  const includeHarnessSchematic = shouldIncludeHarnessSchematic(options);
   const connectionMappingColumns: Array<
     TableColumn<ReportConnectionMappingRow>
   > = [
@@ -1728,10 +1754,11 @@ ${metadataItem("Revision", model.project.revision)}
 ${metadataItem("Company", model.project.company)}
 ${metadataItem("WireForm schema", model.project.schemaVersion)}
 </dl>
-<nav class="toc" aria-label="Report contents"><strong>Contents</strong><a href="#diagram">Diagram</a><a href="#connection-mapping">Connection mapping</a><a href="#connectors">Connectors</a><a href="#cables">Cables / wires</a><a href="#twisted-pairs">Twisted pairs</a><a href="#terminations">Terminations</a><a href="#bom">BOM</a>${notesLink}${imagesLink}</nav>
+<nav class="toc" aria-label="Report contents"><strong>Contents</strong><a href="#diagram">Diagram</a>${includeHarnessSchematic ? '<a href="#harness-schematic">Harness schematic</a>' : ""}<a href="#connection-mapping">Connection mapping</a><a href="#connectors">Connectors</a><a href="#cables">Cables / wires</a><a href="#twisted-pairs">Twisted pairs</a><a href="#terminations">Terminations</a><a href="#bom">BOM</a>${notesLink}${imagesLink}</nav>
 </header>
 <main>
 <section class="report-section" id="diagram"><h2>Harness Diagram</h2><div class="diagram">${model.diagramSvg}</div></section>
+${includeHarnessSchematic ? renderSchematicReportSection(model.schematic) : ""}
 ${connectionMappingSection}
 <section id="connectors"><h2>Connectors</h2>${
     model.connectors.length

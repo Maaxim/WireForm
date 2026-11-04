@@ -26,6 +26,9 @@ import {
   type ReportTwistedPair,
 } from "./html-report.ts";
 import type { ReportConnectionMappingRow } from "./connection-mapping.ts";
+import { renderSchematicSvg, SCHEMATIC_LOCATION_NOTE, type HarnessSchematicScene, type PlacedSchematicAnnotation } from "./schematic-scene.ts";
+import type { Bounds } from "./workspace-bounds.ts";
+import { shouldIncludeHarnessSchematic, type ReportExportOptions } from "./report-export-options.ts";
 import {
   PDF_COLORS,
   PDF_STYLES,
@@ -61,8 +64,10 @@ interface PdfColumn<Row> {
   layout: ReportColumnLayout;
 }
 
-export interface PdfRenderOptions {
+export interface PdfRenderOptions extends ReportExportOptions {
   includeDiagram?: boolean;
+  /** Graphics fallback only; includeHarnessSchematic controls the entire section. */
+  includeSchematic?: boolean;
   includeImages?: boolean;
 }
 
@@ -973,6 +978,61 @@ function harnessImagesContent(
   ];
 }
 
+/** Overview plus readable vector focus views; empty distances never generate thousands of blank tiles. */
+export function schematicPdfDetailViews(scene: HarnessSchematicScene): Bounds[] {
+  if (choosePdfDiagramLayout(renderSchematicSvg(scene)).scale >= .65) return [];
+  const area = diagramArea("landscape");
+  const width = area.width / .65, height = Math.max(100, area.height - 44) / .65;
+  const views: Bounds[] = [];
+  for (const rect of scene.focusRects) {
+    if (views.some(view => rect.x >= view.minX + 12 && rect.y >= view.minY + 12 && rect.x + rect.width <= view.maxX - 12 && rect.y + rect.height <= view.maxY - 12)) continue;
+    const centerX = rect.x + rect.width / 2, centerY = rect.y + rect.height / 2;
+    const viewWidth = Math.max(width, rect.width + 32), viewHeight = Math.max(height, rect.height + 32);
+    views.push({ minX: centerX - viewWidth / 2, minY: centerY - viewHeight / 2, maxX: centerX + viewWidth / 2, maxY: centerY + viewHeight / 2 });
+  }
+  return views;
+}
+
+function schematicContent(scene: HarnessSchematicScene, includeGraphic: boolean): Content[] {
+  const content: Content[] = [];
+  const overview = renderSchematicSvg(scene);
+  const layout = choosePdfDiagramLayout(overview);
+  content.push({ ...heading("Harness Schematic", "before"), pageOrientation: layout.pageOrientation });
+  content.push({ text: SCHEMATIC_LOCATION_NOTE, style: "smallText", margin: [0, 0, 0, 8] });
+  if (!scene.graph.connectors.length && !scene.graph.groups.length) content.push({ text: "No harness components are defined.", style: "empty" });
+  else if (includeGraphic) {
+    content.push({ svg: overview, fit: [layout.fit[0], Math.max(1, layout.fit[1] - 44)], alignment: "center" });
+    const details = schematicPdfDetailViews(scene);
+    details.forEach((view, index) => {
+      const svg = renderSchematicSvg(scene, view), fit = choosePdfDiagramLayout(svg);
+      content.push({ ...heading(`Harness Schematic — Detail ${index + 1} / ${details.length}`, "before"), pageOrientation: fit.pageOrientation });
+      content.push({ text: "Detail view. Complete callouts are repeated where they fit. The overview shows full connectivity; the component legend gives complete names, scopes and part numbers.", style: "smallText", margin: [0, 0, 0, 8] });
+      content.push({ svg, fit: [fit.fit[0], Math.max(1, fit.fit[1] - 44)], alignment: "center" });
+    });
+  } else content.push({ text: "The harness schematic could not be embedded in this PDF; component associations remain in the legend below.", style: "empty" });
+  if (scene.annotations.length) {
+    const columns: Array<PdfColumn<PlacedSchematicAnnotation>> = [
+      { heading: "Reference / name", value: row => row.label, layout: contentColumn() },
+      { heading: "Type", value: row => row.type, layout: contentColumn() },
+      { heading: "Part number", value: row => row.partNumber, layout: contentColumn(), optional: true },
+      { heading: "Qty", value: row => row.quantityDisplay, layout: compactColumn() },
+      { heading: "Attached to / scope", value: row => row.target, layout: flexColumn() },
+      { heading: "Location status", value: row => row.anchorPoint ? row.status : `Unplaced: ${row.status}`, layout: flexColumn() },
+    ];
+    content.push({ ...heading("Schematic Assembly Components", "before"), pageOrientation: "portrait" });
+    content.push(table(scene.annotations, columns, ""));
+  }
+  if (scene.annotations.some(row => !row.anchorPoint)) {
+    content.push(subsection("Unplaced Components"));
+    content.push({ ul: scene.annotations.filter(row => !row.anchorPoint).map(row => `${row.label} · ${row.target} · ${row.status}`), style: "smallText" });
+  }
+  if (scene.diagnostics.length) {
+    content.push(subsection("Schematic Diagnostics"));
+    content.push({ ul: scene.diagnostics, style: "smallText" });
+  }
+  return content;
+}
+
 export function buildHarnessPdfDocument(
   model: HarnessReportModel,
   options: PdfRenderOptions = {},
@@ -1002,6 +1062,8 @@ export function buildHarnessPdfDocument(
           style: "empty",
         },
   );
+
+  if (model.schematic && shouldIncludeHarnessSchematic(options)) content.push(...schematicContent(model.schematic, options.includeSchematic ?? includeDiagram));
 
   content.push({
     ...heading("Connection Mapping", "before"),
@@ -1140,16 +1202,19 @@ async function loadPdfMake() {
 export async function downloadHarnessPdf(
   model: HarnessReportModel,
   filename = pdfReportFilenameForTitle(model.project.title),
+  options: PdfRenderOptions = {},
 ): Promise<PdfDownloadResult> {
   const pdfMake = await loadPdfMake();
   try {
-    const blob = await pdfMake.createPdf(buildHarnessPdfDocument(model)).getBlob();
+    const blob = await pdfMake.createPdf(buildHarnessPdfDocument(model, options)).getBlob();
     downloadBlob(blob, filename);
     return { warnings: [] };
   } catch (error) {
     try {
       const fallback = buildHarnessPdfDocument(model, {
+        ...options,
         includeDiagram: false,
+        includeSchematic: false,
         includeImages: false,
       });
       const blob = await pdfMake.createPdf(fallback).getBlob();

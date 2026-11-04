@@ -292,7 +292,8 @@ test("shared report preparation gives HTML and PDF the exact same annotated SVG"
   visit(definition.content, (item) => {
     if (item && typeof item === "object" && typeof item.svg === "string") svgNodes.push(item.svg);
   });
-  assert.deepEqual(svgNodes, [report.diagramSvg]);
+  assert.equal(svgNodes[0], report.diagramSvg, "the original annotated diagram remains unchanged");
+  assert.ok(svgNodes.length > 1, "the assembly schematic is an additional vector section");
   assert.match(svgNodes[0], /wireform-twisted-pair-marker/);
 });
 
