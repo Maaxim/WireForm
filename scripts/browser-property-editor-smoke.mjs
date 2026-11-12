@@ -85,7 +85,10 @@ try {
   await command("Emulation.setDeviceMetricsOverride", { width: 1700, height: 1050, deviceScaleFactor: 1, mobile: false });
   await command("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: output });
   await saved(); await evaluate("window.confirm=()=>true");
-  if (process.argv.includes("--identity-batch")) {
+  if (process.argv.includes("--report-tables")) {
+    const { runReportTableChecks } = await import("./browser-report-tables-smoke.mjs");
+    await runReportTableChecks({ command, evaluate, click, load, saved, readProject, waitFor, flush, output, exceptions });
+  } else if (process.argv.includes("--identity-batch")) {
     const { runIdentityBatchChecks } = await import("./browser-identity-batch-smoke.mjs");
     await runIdentityBatchChecks({ command, evaluate, click, load, saved, readProject, waitFor, flush, key, setValue, openEditor, tab, output, exceptions });
   } else if (process.argv.includes("--part-identity")) {

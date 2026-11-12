@@ -22,6 +22,11 @@ export interface PdfColumnAllocation {
   noWrap: boolean[];
 }
 
+export interface PdfTextMetrics {
+  width: (text: string, fontSize: number, bold?: boolean) => number;
+  lineHeight: (fontSize: number, bold?: boolean) => number;
+}
+
 const DEFAULT_LIMITS: Record<
   ReportColumnSizing,
   { minWidth: number; maxWidth: number }
@@ -136,16 +141,20 @@ function shrink(
 export function calculatePdfColumnWidths(
   columns: readonly PdfColumnMeasurement[],
   availableWidth: number,
-  options: { fontSize?: number; cellPadding?: number } = {},
+  options: { fontSize?: number; cellPadding?: number; metrics?: PdfTextMetrics } = {},
 ): PdfColumnAllocation {
   if (!columns.length) return { widths: [], preferredWidths: [], noWrap: [] };
   const fontSize = options.fontSize ?? 7.5;
-  const cellPadding = options.cellPadding ?? 10;
+  // availableWidth is the inner content budget; callers already reserve table padding/borders.
+  const cellPadding = options.cellPadding ?? 0;
+  const measure = options.metrics?.width ?? estimatePdfTextWidth;
+  const measuredWidths: number[] = [];
   const preferredWidths = columns.map((column) => {
     const measured = Math.max(
-      estimatePdfTextWidth(column.heading, fontSize),
-      ...column.values.map((value) => estimatePdfTextWidth(value, fontSize)),
+      ...String(column.heading).split(/\r?\n/).map(line => measure(line, fontSize, true)),
+      ...column.values.flatMap((value) => String(value).split(/\r?\n/).map(line => measure(line, fontSize, false))),
     );
+    measuredWidths.push(measured + cellPadding + (column.layout.visualWidth ?? 0));
     const { min, max } = limits(column.layout);
     return Math.max(
       min,
@@ -170,12 +179,12 @@ export function calculatePdfColumnWidths(
     let extra = availableWidth - preferredTotal;
     while (extra > 0.01 && targets.length) {
       const totalWeight = targets.reduce(
-        (sum, { column }) => sum + (column.layout.flexWeight ?? 1),
+        (sum, { column }) => sum + Math.max(.01, column.layout.flexWeight ?? 1),
         0,
       );
       let distributed = 0;
       for (const { column, index } of targets) {
-        const share = extra * ((column.layout.flexWeight ?? 1) / totalWeight);
+        const share = extra * (Math.max(.01, column.layout.flexWeight ?? 1) / totalWeight);
         const capacity = limits(column.layout).max - widths[index];
         const amount = Math.min(share, capacity);
         widths[index] += amount;
@@ -187,13 +196,20 @@ export function calculatePdfColumnWidths(
         ({ column, index }) => widths[index] < limits(column.layout).max - 0.01,
       );
     }
+    // Maxima are useful allocation preferences, not permission to leave a narrow table.
+    // Once capped recipients are satisfied, full-width takes priority over soft caps.
+    if (extra > 0.01) {
+      const grow = recipients.length ? recipients : fallbacks.length ? fallbacks : [{ column: columns[columns.length - 1], index: columns.length - 1 }];
+      const weight = grow.reduce((sum, { column }) => sum + Math.max(.01, column.layout.flexWeight ?? 1), 0);
+      for (const { column, index } of grow) widths[index] += extra * Math.max(.01, column.layout.flexWeight ?? 1) / weight;
+    }
   } else if (preferredTotal > availableWidth) {
     let deficit = preferredTotal - availableWidth;
     deficit = shrink(widths, columns, "flex", deficit);
     deficit = shrink(widths, columns, "content", deficit);
     deficit = shrink(widths, columns, "compact", deficit);
     if (deficit > 0.01) {
-      const emergencyFloor = 12;
+      const emergencyFloor = Math.min(12, availableWidth / columns.length);
       let candidates = widths
         .map((width, index) => ({ width, index }))
         .filter(({ width }) => width > emergencyFloor);
@@ -216,13 +232,13 @@ export function calculatePdfColumnWidths(
 
   const rounded = widths.map((width) => Math.round(width * 100) / 100);
   const total = rounded.reduce((sum, width) => sum + width, 0);
-  const difference = Math.round((availableWidth - total) * 100) / 100;
-  if (difference < 0 || Math.abs(difference) <= 0.02) {
+  const difference = availableWidth - total;
+  if (difference !== 0) {
     const adjustmentIndex = Math.max(
       columns.findIndex((column) => column.layout.sizing === "flex"),
       0,
     );
-    rounded[adjustmentIndex] = Math.max(1, rounded[adjustmentIndex] + difference);
+    rounded[adjustmentIndex] += difference;
   }
 
   return {
@@ -230,9 +246,30 @@ export function calculatePdfColumnWidths(
     preferredWidths,
     noWrap: columns.map(
       (column, index) =>
-        Boolean(column.layout.noWrap) ||
-        (Boolean(column.layout.preferNoWrap) &&
-          rounded[index] >= preferredWidths[index] - 0.01),
+        (Boolean(column.layout.noWrap) || Boolean(column.layout.preferNoWrap)) &&
+          rounded[index] >= measuredWidths[index] - 0.01,
     ),
   };
+}
+
+/** Only for planning overflow continuations. Normal row heights remain native pdfmake auto heights. */
+export function wrapPdfCellText(value: string, width: number, fontSize: number, metrics?: PdfTextMetrics, bold = false): string[] {
+  const measure = metrics?.width ?? estimatePdfTextWidth;
+  const lines: string[] = [];
+  for (const paragraph of value.replace(/\r\n?/g, "\n").split("\n")) {
+    let line = "";
+    for (const token of paragraph.match(/\s+|\S+/g) ?? []) {
+      if (measure((line + token).trimEnd(), fontSize, bold) <= width) { line += token; continue; }
+      if (line) { lines.push(line.trimEnd()); line = ""; }
+      if (!token.trim()) continue;
+      if (measure(token, fontSize, bold) <= width) { line = token; continue; }
+      // Pathological tokens are broken only when they cannot fit on an otherwise empty line.
+      for (const character of Array.from(token)) {
+        if (line && measure(line + character, fontSize, bold) > width) { lines.push(line); line = ""; }
+        line += character;
+      }
+    }
+    lines.push(line.trimEnd());
+  }
+  return lines;
 }

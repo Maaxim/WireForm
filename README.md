@@ -239,6 +239,13 @@ The native PDF automatically selects portrait or landscape for the Harness
 Diagram according to which printable page area produces the larger readable
 SVG scale, while later report sections retain their normal orientation.
 
+Report tables fill their available content width in both orientations. Shared
+compact/content/flexible column policies use the remaining width for readable
+text; PDF downloads measure the bundled fonts and keep ordinary rows together.
+Headers repeat across PDF pages, and exceptionally tall rows use labeled
+continuations. HTML tables size naturally and wrap safely when printed. See
+[report table layout](docs/features/report-table-layout.md).
+
 Harness Notes are user-authored documentation for the complete project. They
 are autosaved, included in project JSON, and rendered as escaped plain text in
 the HTML report with line breaks preserved. Validation is an

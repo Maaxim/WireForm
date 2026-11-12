@@ -1,4 +1,4 @@
-import type { StyleDictionary, TableLayout } from "pdfmake/interfaces";
+import type { StyleDictionary, CustomTableLayout } from "pdfmake/interfaces";
 
 export const PDF_COLORS = {
   ink: "#17212B",
@@ -72,7 +72,7 @@ export const PDF_STYLES: StyleDictionary = {
   },
 };
 
-export const PDF_TABLE_LAYOUT: TableLayout = {
+export const PDF_TABLE_LAYOUT: CustomTableLayout = {
   hLineColor: () => PDF_COLORS.border,
   vLineColor: () => PDF_COLORS.border,
   hLineWidth: () => PDF_TABLE_LINE_WIDTH,

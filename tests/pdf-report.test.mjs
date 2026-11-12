@@ -248,6 +248,50 @@ test("PDF diagram orientation chooses the larger printable scale and restores po
   assert.deepEqual(svgNode.fit, wide.fit);
 });
 
+test("every report table fills its active page width including landscape BOM and content-only tables", () => {
+  const definition = pdfReport.buildHarnessPdfDocument(htmlReport.buildHarnessReportModel(projectFixture(), SAFE_SVG));
+  let orientation = definition.pageOrientation;
+  function check(content, available) {
+    if (!content || typeof content !== "object") return;
+    if (Array.isArray(content)) { content.forEach(node => check(node, available)); return; }
+    if (content.pageOrientation) orientation = content.pageOrientation;
+    const width = available ?? pdfReport.getPdfPageContentArea(orientation).width;
+    if (content.table) {
+      const chrome = content.layout === "noBorders" ? 8 : content.table.widths.length * 8 + (content.table.widths.length + 1) * .5;
+      assert.ok(Math.abs(content.table.widths.reduce((sum, value) => sum + value, 0) + chrome - width) < 1e-8);
+      assert.equal(content.table.dontBreakRows, true); assert.equal(content.table.heights, undefined);
+    }
+    if (content.stack) check(content.stack, width);
+    if (content.columns) {
+      const gap = content.columnGap ?? 0, fixed = content.columns.reduce((sum, column) => sum + (typeof column.width === "number" ? column.width : 0), 0);
+      const flexible = content.columns.filter(column => typeof column.width !== "number").length;
+      for (const column of content.columns) check(column, typeof column.width === "number" ? column.width : (width - fixed - gap * (content.columns.length - 1)) / flexible);
+    }
+  }
+  check(definition.content);
+});
+
+test("page geometry handles selected orientation, custom sizes, unequal margins and border/padding chrome", () => {
+  const settings = { pageSize: { width: 612, height: 792 }, pageMargins: [30, 40, 50, 60] };
+  assert.deepEqual(pdfReport.getPdfPageContentArea("portrait", settings), { width: 532, height: 692 });
+  assert.deepEqual(pdfReport.getPdfPageContentArea("landscape", settings), { width: 712, height: 512 });
+  assert.equal(pdfReport.getPdfTableContentWidth(3, "landscape", settings), 712 - 24 - 2);
+  const definition = pdfReport.buildHarnessPdfDocument(htmlReport.buildHarnessReportModel(projectFixture(), SAFE_SVG), settings);
+  assert.deepEqual(definition.pageSize, settings.pageSize); assert.deepEqual(definition.pageMargins, settings.pageMargins);
+});
+
+test("ordinary rows remain intact and oversized rows get bounded, marked continuations with no dropped text", () => {
+  const metrics = { width: value => value.length * 4, lineHeight: () => 10 };
+  const header = [{ text: "Item", style: "tableHeader" }, { text: "Approved alternatives", style: "tableHeader" }];
+  const long = Array.from({ length: 200 }, (_, index) => `Line ${index + 1} contact information`).join("\n");
+  const body = [header, [{ text: "1", style: "tableCell" }, { text: "Short", style: "tableCell" }], [{ text: "2", style: "tableCell" }, { text: long, style: "tableCell" }]];
+  const before = structuredClone(body), result = pdfReport.preparePdfTableRows(body, [45, 230], { orientation: "portrait", fontMetrics: metrics, pageSize: { width: 400, height: 500 } });
+  assert.equal(result.body[1], body[1]); assert.deepEqual(body, before);
+  assert.ok(result.body.length > body.length); assert.ok(result.body.slice(3).every(row => /Row 2 \(continued\)/.test(row[0].text)));
+  const restored = result.body.slice(2).map(row => row[1].text).join("\n"); assert.equal(restored, long);
+  assert.ok(result.sourceRows.slice(2).every(index => index === 2));
+});
+
 test("PDF cable summary omits endpoint lists while retaining physical metadata", () => {
   const report = htmlReport.buildHarnessReportModel(projectFixture(), SAFE_SVG);
   const definition = pdfReport.buildHarnessPdfDocument(report);
@@ -296,7 +340,7 @@ test("PDF pinout is compact while Terminations remains authoritative", () => {
   assert.ok(
     Math.abs(
       pinout.table.widths.reduce((sum, width) => sum + width, 0) -
-        pdfReport.getPdfTableContentWidth(pinout.table.widths.length),
+        pdfReport.getPdfTableContentWidth(pinout.table.widths.length, "landscape"),
     ) < 0.02,
   );
   assert.ok(pinout.table.widths[0] < pinout.table.widths[1]);
@@ -467,7 +511,7 @@ test("PDF Bundle Conductors reserves width and no-wraps common bicolor values", 
   assert.ok(
     Math.abs(
       conductors.table.widths.reduce((sum, width) => sum + width, 0) -
-        pdfReport.getPdfTableContentWidth(conductors.table.widths.length),
+        pdfReport.getPdfTableContentWidth(conductors.table.widths.length, "landscape"),
     ) < 0.02,
   );
   assert.ok(conductors.table.widths[2] > conductors.table.widths[0]);

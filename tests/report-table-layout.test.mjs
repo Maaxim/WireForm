@@ -143,3 +143,42 @@ test("PDF auto-fit respects min, max, flex weight, and constrained wrapping", ()
   assert.equal(constrained.widths.reduce((sum, width) => sum + width, 0), 180);
   assert.equal(constrained.noWrap[1], false);
 });
+
+test("all-content, all-compact and capped-flex tables always consume the full width", () => {
+  for (const columns of [
+    [layout.contentColumn({ maxWidth: 80 }), layout.contentColumn({ maxWidth: 90 })],
+    [layout.compactColumn(), layout.compactColumn()],
+    [layout.compactColumn(), layout.flexColumn({ maxWidth: 90 })],
+  ]) for (const available of [511.28, 757.89, 680.123]) {
+    const result = layout.calculatePdfColumnWidths(columns.map(policy => ({ heading: "Field", values: ["Short"], layout: policy })), available);
+    assert.ok(Math.abs(result.widths.reduce((sum, width) => sum + width, 0) - available) < 1e-8);
+    assert.ok(result.widths.every(width => width > 0));
+  }
+});
+
+test("hard no-wrap and preferred no-wrap both fall back safely when actual text cannot fit", () => {
+  const allocation = layout.calculatePdfColumnWidths([
+    { heading: "Qty", values: ["123456789".repeat(10)], layout: layout.compactColumn() },
+    { heading: "MPN", values: ["10142708-040021LF".repeat(30)], layout: layout.contentColumn({ maxWidth: 100 }) },
+    { heading: "Description", values: ["Free text"], layout: layout.flexColumn() },
+  ], 500);
+  assert.equal(allocation.noWrap[0], false); assert.equal(allocation.noWrap[1], false);
+});
+
+test("font metrics measure bold headings and normal cells before visual chrome is reserved", () => {
+  const calls = [], metrics = { width(text, size, bold) { calls.push([text, size, bold]); return text.length * (bold ? 6 : 5); }, lineHeight: () => 10 };
+  const columns = [{ heading: "Title", values: ["ABC"], layout: layout.colorColumn({ minWidth: 1, maxWidth: 200 }) }, { heading: "Notes", values: ["Text"], layout: layout.flexColumn() }];
+  const result = layout.calculatePdfColumnWidths(columns, 500, { metrics });
+  assert.equal(result.preferredWidths[0], 30 + 31);
+  assert.ok(calls.some(([text, , bold]) => text === "Title" && bold));
+  assert.ok(calls.some(([text, , bold]) => text === "ABC" && bold === false));
+});
+
+test("wrapping uses measured width, explicit lines and controlled fallback for oversized tokens", () => {
+  const metrics = { width: text => [...text].reduce((sum, char) => sum + (char === "W" ? 12 : 2), 0), lineHeight: () => 10 };
+  assert.deepEqual(layout.wrapPdfCellText("iii WWW", 30, 8, metrics), ["iii", "WW", "W"]);
+  assert.deepEqual(layout.wrapPdfCellText("alpha\n\nbeta", 100, 8, metrics), ["alpha", "", "beta"]);
+  const original = "MPN-".repeat(80), wrapped = layout.wrapPdfCellText(original, 25, 8, metrics);
+  assert.equal(wrapped.join(""), original);
+  assert.ok(wrapped.every(line => metrics.width(line) <= 25));
+});

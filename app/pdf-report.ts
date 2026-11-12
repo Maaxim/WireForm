@@ -4,6 +4,7 @@ import type {
   TableCell,
   TDocumentDefinitions,
 } from "pdfmake/interfaces";
+import { createPdfReportFontMetrics } from "./pdf-font-metrics.ts";
 import {
   formatBomQuantity,
   sortBomRows,
@@ -46,6 +47,8 @@ import {
   compactColumn,
   contentColumn,
   flexColumn,
+  wrapPdfCellText,
+  type PdfTextMetrics,
   type ReportColumnLayout,
 } from "./report-table-layout.ts";
 
@@ -69,6 +72,10 @@ export interface PdfRenderOptions extends ReportExportOptions {
   /** Graphics fallback only; includeHarnessSchematic controls the entire section. */
   includeSchematic?: boolean;
   includeImages?: boolean;
+  /** Rendering geometry/metrics; not stored in projects or exposed as new export modes. */
+  pageSize?: { width: number; height: number };
+  pageMargins?: readonly [number, number, number, number];
+  fontMetrics?: PdfTextMetrics;
 }
 
 export interface PdfDownloadResult {
@@ -80,11 +87,20 @@ const PDF_RASTER_IMAGE = /^data:image\/(?:jpeg|png);base64,[A-Za-z0-9+/=\s]+$/;
 const PDF_PAGE_MARGINS = [42, 54, 42, 44] as const;
 const A4_PAGE_POINTS = { width: 595.28, height: 841.89 } as const;
 const DIAGRAM_HEADING_SPACE = 40;
-const PDF_TABLE_WIDTH =
-  A4_PAGE_POINTS.width - PDF_PAGE_MARGINS[0] - PDF_PAGE_MARGINS[2];
-export function getPdfTableContentWidth(columnCount: number) {
+type PageOrientation = "portrait" | "landscape";
+type PageSettings = Pick<PdfRenderOptions, "pageSize" | "pageMargins">;
+interface PdfTableContext extends PageSettings { orientation: PageOrientation; fontMetrics?: PdfTextMetrics; width?: number }
+const DEFAULT_TABLE_CONTEXT: PdfTableContext = { orientation: "portrait" };
+export function getPdfPageContentArea(orientation: PageOrientation, settings: PageSettings = {}) {
+  const size = settings.pageSize ?? A4_PAGE_POINTS;
+  const margins = settings.pageMargins ?? PDF_PAGE_MARGINS;
+  const short = Math.min(size.width, size.height), long = Math.max(size.width, size.height);
+  return { width: (orientation === "portrait" ? short : long) - margins[0] - margins[2],
+    height: (orientation === "portrait" ? long : short) - margins[1] - margins[3] };
+}
+export function getPdfTableContentWidth(columnCount: number, orientation: PageOrientation = "portrait", settings: PageSettings = {}, containingWidth?: number) {
   return (
-    PDF_TABLE_WIDTH -
+    (containingWidth ?? getPdfPageContentArea(orientation, settings).width) -
     columnCount * PDF_TABLE_HORIZONTAL_PADDING * 2 -
     (columnCount + 1) * PDF_TABLE_LINE_WIDTH
   );
@@ -145,25 +161,15 @@ export function getSvgDiagramDimensions(svg: string) {
   return width && height ? { width, height } : undefined;
 }
 
-function diagramArea(orientation: "portrait" | "landscape") {
-  const page =
-    orientation === "portrait"
-      ? A4_PAGE_POINTS
-      : { width: A4_PAGE_POINTS.height, height: A4_PAGE_POINTS.width };
-  return {
-    width: page.width - PDF_PAGE_MARGINS[0] - PDF_PAGE_MARGINS[2],
-    height:
-      page.height -
-      PDF_PAGE_MARGINS[1] -
-      PDF_PAGE_MARGINS[3] -
-      DIAGRAM_HEADING_SPACE,
-  };
+function diagramArea(orientation: PageOrientation, settings: PageSettings = {}) {
+  const area = getPdfPageContentArea(orientation, settings);
+  return { width: area.width, height: area.height - DIAGRAM_HEADING_SPACE };
 }
 
-export function choosePdfDiagramLayout(svg: string): PdfDiagramLayout {
+export function choosePdfDiagramLayout(svg: string, settings: PageSettings = {}): PdfDiagramLayout {
   const dimensions = getSvgDiagramDimensions(svg) ?? { width: 16, height: 9 };
-  const portrait = diagramArea("portrait");
-  const landscape = diagramArea("landscape");
+  const portrait = diagramArea("portrait", settings);
+  const landscape = diagramArea("landscape", settings);
   const portraitScale = Math.min(
     portrait.width / dimensions.width,
     portrait.height / dimensions.height,
@@ -192,6 +198,7 @@ function table<Row>(
   rows: readonly Row[],
   columns: ReadonlyArray<PdfColumn<Row>>,
   emptyMessage: string,
+  context: PdfTableContext,
 ): Content {
   if (!rows.length) return { text: emptyMessage, style: "empty", margin: [0, 2, 0, 8] };
   const visible = columns.filter(
@@ -206,7 +213,8 @@ function table<Row>(
       ),
       layout: column.layout,
     })),
-    getPdfTableContentWidth(visible.length),
+    getPdfTableContentWidth(visible.length, context.orientation, context, context.width),
+    { metrics: context.fontMetrics },
   );
   const body: TableCell[][] = [
     visible.map((column, columnIndex) => ({
@@ -233,16 +241,67 @@ function table<Row>(
       }),
     ),
   ];
+  const prepared = preparePdfTableRows(body, allocation.widths, context);
   return {
     table: {
       headerRows: 1,
       keepWithHeaderRows: 1,
+      dontBreakRows: true,
       widths: allocation.widths,
-      body,
+      body: prepared.body,
     },
-    layout: PDF_TABLE_LAYOUT,
+    layout: prepared.body.length === body.length ? PDF_TABLE_LAYOUT : {
+      ...PDF_TABLE_LAYOUT,
+      fillColor: (row: number) => prepared.sourceRows[row] === 0 ? PDF_COLORS.accentLight : prepared.sourceRows[row] % 2 === 0 ? PDF_COLORS.row : null,
+    },
     margin: [0, 0, 0, 10],
   };
+}
+
+/** Plan only exceptionally tall rows. pdfmake remains responsible for native text
+ * wrapping, maximum cell/row heights, borders, repeated headers and page placement.
+ */
+export function preparePdfTableRows(body: TableCell[][], widths: number[], context: PdfTableContext = DEFAULT_TABLE_CONTEXT, headerRows = 1) {
+  const plansFor = (row: TableCell[]) => row.map((cell, column) => {
+    const outer = typeof cell === "object" && !Array.isArray(cell) ? cell as Record<string, unknown> : { text: String(cell) };
+    const columns = outer.columns as Array<Record<string, unknown>> | undefined;
+    const textIndex = columns?.findIndex(child => "text" in child) ?? -1;
+    const content = textIndex >= 0 ? columns![textIndex] : outer;
+    const style = typeof content.style === "string" ? PDF_STYLES[content.style] : undefined;
+    const size = typeof content.fontSize === "number" ? content.fontSize : Number(style?.fontSize ?? 7.5);
+    const bold = Boolean(content.bold ?? style?.bold);
+    const innerWidth = Math.max(1, widths[column] - (textIndex >= 0 ? 31 : 0) - .5);
+    const lineHeight = (context.fontMetrics?.lineHeight(size, bold) ?? size * 1.4) * Number(content.lineHeight ?? style?.lineHeight ?? 1);
+    const value = String(content.text ?? "");
+    const lines = wrapPdfCellText(value, innerWidth, size, context.fontMetrics, bold);
+    const replace = (value: string): TableCell => {
+      const textCell = { ...content, text: value, noWrap: false };
+      return (textIndex >= 0 ? { ...outer, columns: columns!.map((child, index) => index === textIndex ? textCell : child) } : textCell) as TableCell;
+    };
+    return { lines, lineHeight, innerWidth, size, bold, replace, height: Math.max(textIndex >= 0 ? 10 : 0, lines.length * lineHeight) + 6.5 };
+  });
+  const headerHeight = body.slice(0, headerRows).reduce((sum, row) => sum + Math.max(...plansFor(row).map(plan => plan.height)), 0);
+  const capacity = getPdfPageContentArea(context.orientation, context).height - headerHeight - 16;
+  if (capacity < 40) throw new Error("The report page has insufficient printable height for table headers and rows.");
+  const result: TableCell[][] = body.slice(0, headerRows), sourceRows = result.map((_, index) => index);
+  body.slice(headerRows).forEach((row, index) => {
+    const originalIndex = index + headerRows, plans = plansFor(row);
+    if (plans.every(plan => plan.height <= capacity)) { result.push(row); sourceRows.push(originalIndex); return; }
+    const offsets = plans.map(() => 0);
+    let part = 0;
+    while (plans.some((plan, column) => offsets[column] < plan.lines.length)) {
+      const fragment = plans.map((plan, column) => {
+        const label = part > 0 && column === 0 ? `Row ${index + 1} (continued)\n` : "";
+        const labelHeight = label ? wrapPdfCellText(label.trimEnd(), plan.innerWidth, plan.size, context.fontMetrics, plan.bold).length * plan.lineHeight : 0;
+        const count = Math.max(1, Math.floor((capacity - labelHeight - 14) / plan.lineHeight));
+        const text = plan.lines.slice(offsets[column], offsets[column] + count).join("\n");
+        offsets[column] += count;
+        return plan.replace(label + text);
+      });
+      result.push(fragment); sourceRows.push(originalIndex); part++;
+    }
+  });
+  return { body: result, sourceRows };
 }
 
 function heading(value: string, pageBreak?: "before" | "after") {
@@ -262,22 +321,28 @@ function subsection(value: string): Content {
   };
 }
 
-function metadataTable(items: Array<[string, string | number]>): Content {
+function metadataTable(items: Array<[string, string | number]>, context: PdfTableContext): Content {
   const populated = items.filter(([, value]) => value !== "");
+  const width = context.width ?? getPdfPageContentArea(context.orientation, context).width;
+  // Metadata has no border/padding chrome; reserve its existing noBorders horizontal padding.
+  const widths = [95, width - 95 - 8];
+  const body = populated.map(([label, value]) => [
+    { text: label.toUpperCase(), style: "metadataLabel" },
+    { text: String(value), style: "metadataValue" },
+  ]);
+  const prepared = preparePdfTableRows(body, widths, context, 0);
   return {
     table: {
-      widths: [95, "*"],
-      body: populated.map(([label, value]) => [
-        { text: label.toUpperCase(), style: "metadataLabel" },
-        { text: String(value), style: "metadataValue" },
-      ]),
+      widths,
+      dontBreakRows: true,
+      body: prepared.body,
     },
     layout: "noBorders",
     margin: [0, 0, 0, 12],
   };
 }
 
-function alternativesTable(alternatives: readonly BomApprovedAlternative[]): Content[] {
+function alternativesTable(alternatives: readonly BomApprovedAlternative[], context: PdfTableContext): Content[] {
   if (!alternatives.length) return [];
   return [
     subsection("Approved Alternatives"),
@@ -304,6 +369,7 @@ function alternativesTable(alternatives: readonly BomApprovedAlternative[]): Con
         },
       ],
       "",
+      context,
     ),
   ];
 }
@@ -470,6 +536,7 @@ const CABLE_COMPONENT_COLUMNS: Array<PdfColumn<ReportCableAdditionalComponent>> 
 function connectorContent(
   connector: ReportConnector,
   includeImages: boolean,
+  context: PdfTableContext,
 ): Content[] {
   const photo =
     includeImages && connector.photo && PDF_RASTER_IMAGE.test(connector.photo.dataUrl)
@@ -507,7 +574,7 @@ function connectorContent(
             ["Supplier", connector.supplier],
             ["Supplier PN", connector.supplierPn],
             ["Pin count", connector.pinCount],
-          ]),
+          ], { ...context, width: getPdfPageContentArea(context.orientation, context).width - (photo ? 175 : 0) }),
           ...(connector.notes
             ? [{
                 text: connector.notes,
@@ -522,10 +589,10 @@ function connectorContent(
     columnGap: 10,
   };
   return [
-    { stack: [subsection(connector.designator), overview], unbreakable: true },
-    ...alternativesTable(connector.approvedAlternatives),
+    { stack: [subsection(connector.designator), overview] },
+    ...alternativesTable(connector.approvedAlternatives, context),
     subsection("Pinout"),
-    table(connector.pins, PIN_COLUMNS, "No pins are defined."),
+    table(connector.pins, PIN_COLUMNS, "No pins are defined.", context),
     ...(connector.shieldTerminations.length
       ? [
           subsection("Shield Terminations"),
@@ -544,6 +611,7 @@ function connectorContent(
               },
             ],
             "",
+            context,
           ),
         ]
       : []),
@@ -554,6 +622,7 @@ function connectorContent(
             connector.additionalComponents,
             CONNECTOR_COMPONENT_COLUMNS,
             "",
+            context,
           ),
         ]
       : []),
@@ -722,7 +791,7 @@ const COMPACT_CONNECTOR_COLUMNS: Array<PdfColumn<ReportConnector>> = [
   },
 ];
 
-function cableDetails(cable: ReportCable): Content[] {
+function cableDetails(cable: ReportCable, context: PdfTableContext): Content[] {
   const showConductors = cable.kind === "bundle" && cable.conductors.length > 0;
   if (
     !showConductors &&
@@ -734,14 +803,14 @@ function cableDetails(cable: ReportCable): Content[] {
     ...(showConductors
       ? [
           subsection("Bundle Conductors"),
-          table(cable.conductors, CONDUCTOR_COLUMNS, ""),
+          table(cable.conductors, CONDUCTOR_COLUMNS, "", context),
         ]
       : []),
-    ...alternativesTable(cable.approvedAlternatives),
+    ...alternativesTable(cable.approvedAlternatives, context),
     ...(cable.additionalComponents.length
       ? [
           subsection(`${cable.designator} Additional Components`),
-          table(cable.additionalComponents, CABLE_COMPONENT_COLUMNS, ""),
+          table(cable.additionalComponents, CABLE_COMPONENT_COLUMNS, "", context),
         ]
       : []),
   ];
@@ -904,7 +973,7 @@ const BOM_COLUMNS: Array<PdfColumn<BomRow>> = [
   },
 ];
 
-function cover(model: HarnessReportModel): Content[] {
+function cover(model: HarnessReportModel, context: PdfTableContext): Content[] {
   const title = clean(model.project.title) || "Untitled Harness";
   return [
     { text: "WIREFORM", style: "coverSubtitle", margin: [0, 70, 0, 16] },
@@ -912,7 +981,7 @@ function cover(model: HarnessReportModel): Content[] {
     { text: "Wiring Harness Engineering Report", fontSize: 16, color: PDF_COLORS.muted, margin: [0, 0, 0, 18] },
     {
       canvas: [
-        { type: "line", x1: 0, y1: 0, x2: 505, y2: 0, lineWidth: 2, lineColor: PDF_COLORS.accent },
+        { type: "line", x1: 0, y1: 0, x2: getPdfPageContentArea(context.orientation, context).width, y2: 0, lineWidth: 2, lineColor: PDF_COLORS.accent },
       ],
       margin: [0, 0, 0, 24],
     },
@@ -921,7 +990,7 @@ function cover(model: HarnessReportModel): Content[] {
       ["Company", model.project.company],
       ["Revision", model.project.revision],
       ["WireForm schema", model.project.schemaVersion],
-    ]),
+    ], context),
     {
       text: "This report is generated documentation. The .wireform.json project remains the authoritative editable source.",
       style: "smallText",
@@ -979,9 +1048,9 @@ function harnessImagesContent(
 }
 
 /** Overview plus readable vector focus views; empty distances never generate thousands of blank tiles. */
-export function schematicPdfDetailViews(scene: HarnessSchematicScene): Bounds[] {
-  if (choosePdfDiagramLayout(renderSchematicSvg(scene)).scale >= .65) return [];
-  const area = diagramArea("landscape");
+export function schematicPdfDetailViews(scene: HarnessSchematicScene, settings: PageSettings = {}): Bounds[] {
+  if (choosePdfDiagramLayout(renderSchematicSvg(scene), settings).scale >= .65) return [];
+  const area = diagramArea("landscape", settings);
   const width = area.width / .65, height = Math.max(100, area.height - 44) / .65;
   const views: Bounds[] = [];
   for (const rect of scene.focusRects) {
@@ -993,18 +1062,18 @@ export function schematicPdfDetailViews(scene: HarnessSchematicScene): Bounds[] 
   return views;
 }
 
-function schematicContent(scene: HarnessSchematicScene, includeGraphic: boolean): Content[] {
+function schematicContent(scene: HarnessSchematicScene, includeGraphic: boolean, context: PdfTableContext): Content[] {
   const content: Content[] = [];
   const overview = renderSchematicSvg(scene);
-  const layout = choosePdfDiagramLayout(overview);
+  const layout = choosePdfDiagramLayout(overview, context);
   content.push({ ...heading("Harness Schematic", "before"), pageOrientation: layout.pageOrientation });
   content.push({ text: SCHEMATIC_LOCATION_NOTE, style: "smallText", margin: [0, 0, 0, 8] });
   if (!scene.graph.connectors.length && !scene.graph.groups.length) content.push({ text: "No harness components are defined.", style: "empty" });
   else if (includeGraphic) {
     content.push({ svg: overview, fit: [layout.fit[0], Math.max(1, layout.fit[1] - 44)], alignment: "center" });
-    const details = schematicPdfDetailViews(scene);
+    const details = schematicPdfDetailViews(scene, context);
     details.forEach((view, index) => {
-      const svg = renderSchematicSvg(scene, view), fit = choosePdfDiagramLayout(svg);
+      const svg = renderSchematicSvg(scene, view), fit = choosePdfDiagramLayout(svg, context);
       content.push({ ...heading(`Harness Schematic — Detail ${index + 1} / ${details.length}`, "before"), pageOrientation: fit.pageOrientation });
       content.push({ text: "Detail view. Complete callouts are repeated where they fit. The overview shows full connectivity; the component legend gives complete names, scopes and part numbers.", style: "smallText", margin: [0, 0, 0, 8] });
       content.push({ svg, fit: [fit.fit[0], Math.max(1, fit.fit[1] - 44)], alignment: "center" });
@@ -1020,7 +1089,7 @@ function schematicContent(scene: HarnessSchematicScene, includeGraphic: boolean)
       { heading: "Location status", value: row => row.anchorPoint ? row.status : `Unplaced: ${row.status}`, layout: flexColumn() },
     ];
     content.push({ ...heading("Schematic Assembly Components", "before"), pageOrientation: "portrait" });
-    content.push(table(scene.annotations, columns, ""));
+    content.push(table(scene.annotations, columns, "", context));
   }
   if (scene.annotations.some(row => !row.anchorPoint)) {
     content.push(subsection("Unplaced Components"));
@@ -1042,8 +1111,10 @@ export function buildHarnessPdfDocument(
   const title = clean(model.project.title) || "Untitled Harness";
   const revision = clean(model.project.revision);
   const headerTitle = `${title} — Wiring Harness Report${revision ? ` — Rev ${revision}` : ""}`;
-  const content: Content[] = [...cover(model)];
-  const diagramLayout = choosePdfDiagramLayout(model.diagramSvg);
+  const portrait: PdfTableContext = { orientation: "portrait", pageSize: options.pageSize, pageMargins: options.pageMargins, fontMetrics: options.fontMetrics };
+  const landscape: PdfTableContext = { ...portrait, orientation: "landscape" };
+  const content: Content[] = [...cover(model, portrait)];
+  const diagramLayout = choosePdfDiagramLayout(model.diagramSvg, options);
 
   content.push({
     ...heading("Harness Diagram", "before"),
@@ -1063,7 +1134,7 @@ export function buildHarnessPdfDocument(
         },
   );
 
-  if (model.schematic && shouldIncludeHarnessSchematic(options)) content.push(...schematicContent(model.schematic, options.includeSchematic ?? includeDiagram));
+  if (model.schematic && shouldIncludeHarnessSchematic(options)) content.push(...schematicContent(model.schematic, options.includeSchematic ?? includeDiagram, portrait));
 
   content.push({
     ...heading("Connection Mapping", "before"),
@@ -1079,6 +1150,7 @@ export function buildHarnessPdfDocument(
       model.connectionMapping,
       CONNECTION_MAPPING_COLUMNS,
       "No physical conductors are defined.",
+      portrait,
     ),
   );
 
@@ -1088,34 +1160,34 @@ export function buildHarnessPdfDocument(
   });
   if (model.connectors.length) {
     for (const connector of model.connectors.filter((item) => !item.compact)) {
-      content.push(...connectorContent(connector, includeImages));
+      content.push(...connectorContent(connector, includeImages, landscape));
     }
     const compactConnectors = model.connectors.filter((item) => item.compact);
     if (compactConnectors.length) {
       content.push(subsection("Simple One-Pin Connectors"));
-      content.push(table(compactConnectors, COMPACT_CONNECTOR_COLUMNS, ""));
+      content.push(table(compactConnectors, COMPACT_CONNECTOR_COLUMNS, "", landscape));
     }
   } else {
     content.push({ text: "No connectors are defined.", style: "empty" });
   }
 
   content.push(heading("Wires / Cables / Bundles", "before"));
-  content.push(table(model.cables, CABLE_COLUMNS, "No cables or wires are defined."));
-  for (const cable of model.cables) content.push(...cableDetails(cable));
+  content.push(table(model.cables, CABLE_COLUMNS, "No cables or wires are defined.", landscape));
+  for (const cable of model.cables) content.push(...cableDetails(cable, landscape));
 
   if (model.twistedPairs.length) {
     content.push(heading("Twisted Pairs", "before"));
-    content.push(table(model.twistedPairs, TWISTED_PAIR_COLUMNS, ""));
+    content.push(table(model.twistedPairs, TWISTED_PAIR_COLUMNS, "", landscape));
   }
 
   if (model.terminations.length) {
     content.push(heading("Terminations", "before"));
-    content.push(table(model.terminations, TERMINATION_COLUMNS, ""));
+    content.push(table(model.terminations, TERMINATION_COLUMNS, "", landscape));
   }
 
   content.push(heading("Bill of Materials", "before"));
   content.push(
-    table(sortBomRows(model.bomRows), BOM_COLUMNS, "No BOM items are defined."),
+    table(sortBomRows(model.bomRows), BOM_COLUMNS, "No BOM items are defined.", landscape),
   );
 
   if (model.project.notes.trim()) {
@@ -1134,9 +1206,9 @@ export function buildHarnessPdfDocument(
   content.push(...harnessImagesContent(model.harnessImages, includeImages));
 
   return {
-    pageSize: "A4",
+    pageSize: options.pageSize ?? "A4",
     pageOrientation: "portrait",
-    pageMargins: [...PDF_PAGE_MARGINS],
+    pageMargins: [...(options.pageMargins ?? PDF_PAGE_MARGINS)],
     compress: true,
     info: {
       title: `${title} — Wiring Harness Report`,
@@ -1152,7 +1224,7 @@ export function buildHarnessPdfDocument(
       text: headerTitle,
       fontSize: 8,
       color: PDF_COLORS.muted,
-      margin: [42, 22, 42, 0],
+      margin: [(options.pageMargins ?? PDF_PAGE_MARGINS)[0], 22, (options.pageMargins ?? PDF_PAGE_MARGINS)[2], 0],
     },
     footer: (currentPage, pageCount) => ({
       columns: [
@@ -1161,7 +1233,7 @@ export function buildHarnessPdfDocument(
       ],
       fontSize: 8,
       color: PDF_COLORS.muted,
-      margin: [42, 0, 42, 20],
+      margin: [(options.pageMargins ?? PDF_PAGE_MARGINS)[0], 0, (options.pageMargins ?? PDF_PAGE_MARGINS)[2], 20],
     }),
     defaultStyle: {
       font: "Roboto",
@@ -1205,14 +1277,15 @@ export async function downloadHarnessPdf(
   options: PdfRenderOptions = {},
 ): Promise<PdfDownloadResult> {
   const pdfMake = await loadPdfMake();
+  const measuredOptions = { ...options, fontMetrics: options.fontMetrics ?? await createPdfReportFontMetrics(pdfMake) };
   try {
-    const blob = await pdfMake.createPdf(buildHarnessPdfDocument(model, options)).getBlob();
+    const blob = await pdfMake.createPdf(buildHarnessPdfDocument(model, measuredOptions)).getBlob();
     downloadBlob(blob, filename);
     return { warnings: [] };
   } catch (error) {
     try {
       const fallback = buildHarnessPdfDocument(model, {
-        ...options,
+        ...measuredOptions,
         includeDiagram: false,
         includeSchematic: false,
         includeImages: false,
