@@ -251,7 +251,7 @@ import {
 } from "./workspace-bounds";
 import { bindTopologyWheelZoom, scrollForZoomAnchor, topologyWheelZoom, viewportZoomAnchor, type ViewportZoomAnchor } from "./topology-zoom";
 import { HarnessSchematic, HarnessViewTabs } from "./HarnessSchematic";
-import { DEFAULT_REPORT_EXPORT_OPTIONS, type ReportExportOptions } from "./report-export-options";
+import { DEFAULT_REPORT_EXPORT_OPTIONS, shouldIncludeHarnessSchematic, type ReportExportOptions } from "./report-export-options";
 
 interface ValidationResult {
   errors: string[];
@@ -3102,7 +3102,7 @@ export function HarnessStudio() {
           }}>
             <summary className="icon-button" aria-label="Report export options" title="Options for HTML and PDF reports"><Settings2 size={16} /></summary>
             <div role="group" aria-label="Report export settings">
-              <label><input type="checkbox" checked={reportExportOptions.includeHarnessSchematic !== false}
+              <label><input type="checkbox" checked={shouldIncludeHarnessSchematic(reportExportOptions)}
                 disabled={reportExporting || pdfExporting}
                 onChange={(event) => { const includeHarnessSchematic = event.target.checked; setReportExportOptions(previous => ({ ...previous, includeHarnessSchematic })); }} />Include Harness Schematic</label>
             </div>

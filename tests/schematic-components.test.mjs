@@ -14,14 +14,28 @@ const source = (project, id) => project.components.find(component => component.i
 const annotation = (scene, id) => scene.annotations.find(annotation => annotation.sourceComponentId === id);
 const nodes = (value, predicate) => !value || typeof value !== "object" ? [] : [...(predicate(value) ? [value] : []), ...Object.values(value).flatMap(child => nodes(child, predicate))];
 
-test("report visibility defaults include the schematic for existing and missing export configurations", () => {
-  assert.deepEqual(DEFAULT_REPORT_EXPORT_OPTIONS, { includeHarnessSchematic: true });
-  assert.equal(shouldIncludeHarnessSchematic(), true); assert.equal(shouldIncludeHarnessSchematic({}), true);
-  assert.equal(shouldIncludeHarnessSchematic({ includeHarnessSchematic: undefined }), true);
+test("report visibility defaults omit the schematic while explicit preferences are preserved", () => {
+  assert.deepEqual(DEFAULT_REPORT_EXPORT_OPTIONS, { includeHarnessSchematic: false });
+  assert.equal(shouldIncludeHarnessSchematic(), false); assert.equal(shouldIncludeHarnessSchematic({}), false);
+  assert.equal(shouldIncludeHarnessSchematic({ includeHarnessSchematic: undefined }), false);
   assert.equal(shouldIncludeHarnessSchematic({ includeHarnessSchematic: false }), false);
+  assert.equal(shouldIncludeHarnessSchematic({ includeHarnessSchematic: true }), true);
   const report = buildHarnessReportModel(schematicAssemblyFixture(), SVG);
-  assert.equal(renderHarnessReportHtml(report), renderHarnessReportHtml(report, { includeHarnessSchematic: true }));
-  assert.deepEqual(buildHarnessPdfDocument(report).content, buildHarnessPdfDocument(report, { includeHarnessSchematic: true }).content);
+  assert.equal(renderHarnessReportHtml(report), renderHarnessReportHtml(report, { includeHarnessSchematic: false }));
+  assert.deepEqual(buildHarnessPdfDocument(report).content, buildHarnessPdfDocument(report, { includeHarnessSchematic: false }).content);
+});
+
+for (const [name, options, expected] of [
+  ["missing", {}, false], ["undefined", { includeHarnessSchematic: undefined }, false],
+  ["explicit false", JSON.parse('{"includeHarnessSchematic":false}'), false],
+  ["explicit true", JSON.parse('{"includeHarnessSchematic":true}'), true],
+]) test(`${name} preference has consistent HTML/PDF visibility and retains the ordinary diagram`, () => {
+  const report = buildHarnessReportModel(schematicAssemblyFixture(), SVG), before = { ...options };
+  const html = renderHarnessReportHtml(report, options), pdf = buildHarnessPdfDocument(report, options);
+  assert.equal(html.includes('id="harness-schematic"'), expected);
+  assert.equal(pdf.content.some(node => node.text === "Harness Schematic"), expected);
+  assert.ok(html.includes('id="diagram"')); assert.ok(pdf.content.some(node => node.text === "Harness Diagram"));
+  assert.ok(pdf.content.some(node => node.svg === report.diagramSvg)); assert.deepEqual(options, before);
 });
 test("HTML can omit the entire schematic and contents link while all other sections remain byte-identical", () => {
   const project = schematicAssemblyFixture(true), before = structuredClone(project), report = buildHarnessReportModel(project, SVG);
@@ -177,19 +191,19 @@ test("P2-O/P/Q/S/T: HTML and PDF use the same bounded scene with complete legend
   const project = schematicAssemblyFixture(true); source(project, "c1").additionalComponents[0].pn = '<img src=x onerror="alert(1)"> & ferrite';
   const report = buildHarnessReportModel(project, SVG), direct = buildHarnessSchematicScene(project), graphic = renderSchematicSvg(direct);
   assert.deepEqual(report.schematic, direct); assert.doesNotThrow(() => sanitizeDiagramSvg(graphic));
-  const html = renderHarnessReportHtml(report); assert.ok(html.includes(graphic)); assert.match(html, /&lt;img src=x onerror=&quot;alert\(1\)&quot;&gt; &amp; ferrite/); assert.doesNotMatch(html, /<img src=x/);
+  const html = renderHarnessReportHtml(report, { includeHarnessSchematic: true }); assert.ok(html.includes(graphic)); assert.match(html, /&lt;img src=x onerror=&quot;alert\(1\)&quot;&gt; &amp; ferrite/); assert.doesNotMatch(html, /<img src=x/);
   assert.match(html, /Unplaced Components/); assert.match(html, /MISSING/);
   assert.match(html, /id="schematic-full-size"/); assert.doesNotMatch(html, /<script\b/i);
-  const pdf = buildHarnessPdfDocument(report); assert.ok(nodes(pdf.content, node => node.svg === graphic).length); assert.match(JSON.stringify(pdf.content), /MISSING/);
+  const pdf = buildHarnessPdfDocument(report, { includeHarnessSchematic: true }); assert.ok(nodes(pdf.content, node => node.svg === graphic).length); assert.match(JSON.stringify(pdf.content), /MISSING/);
   assert.equal(nodes(pdf.content, node => node.text === "Connection Mapping")[0].pageOrientation, "portrait");
-  assert.equal(nodes(buildHarnessPdfDocument(report, { includeSchematic: false }).content, node => node.svg === graphic).length, 0);
+  assert.equal(nodes(buildHarnessPdfDocument(report, { includeHarnessSchematic: true, includeSchematic: false }).content, node => node.svg === graphic).length, 0);
   const bounds = direct.bounds; for (const rect of direct.focusRects) assert.ok(rect.x >= bounds.minX && rect.y >= bounds.minY && rect.x + rect.width <= bounds.maxX && rect.y + rect.height <= bounds.maxY);
   const views = schematicPdfDetailViews(direct); if (views.length) for (const rect of direct.focusRects) assert.ok(views.some(view => rect.x >= view.minX && rect.y >= view.minY && rect.x + rect.width <= view.maxX && rect.y + rect.height <= view.maxY));
   project.components.forEach(component => { delete component.additionalComponents; }); assert.equal(buildHarnessReportModel(project, SVG).schematic.annotations.length, 0);
 });
 test("P2-Q: dense long-name components remain discoverable with non-overlapping bounded callouts and PDF detail views", () => {
   const project = schematicAssemblyFixture(); source(project, "c1").additionalComponents = Array.from({ length: 24 }, (_, index) => ({ id: `dense-${index}`, pn: `D${index} Engineering component with a long descriptive label ${"Long text ".repeat(15)}`, type: index % 2 ? "Heat shrink" : "Ferrite", mpn: `MPN-${index}` }));
-  const scene = buildHarnessSchematicScene(project), html = renderHarnessReportHtml(buildHarnessReportModel(project, SVG));
+  const scene = buildHarnessSchematicScene(project), html = renderHarnessReportHtml(buildHarnessReportModel(project, SVG), { includeHarnessSchematic: true });
   assert.equal(scene.annotations.length, 25); assert.ok(schematicPdfDetailViews(scene).length > 1);
   for (let index = 0; index < 24; index++) assert.ok(html.includes(`MPN-${index}`));
   const hidden = buildHarnessSchematicScene(project, { showComponents: false }); assert.equal(hidden.entities.filter(entity => entity.kind === "annotation").length, 0); assert.equal(hidden.annotations.length, 25);

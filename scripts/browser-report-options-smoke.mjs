@@ -12,8 +12,8 @@ export async function runReportOptionChecks({ evaluate, click, load, saved, read
   const original = await readProject();
   await evaluate(`window.reportPreferenceWrites=0;const put=IDBObjectStore.prototype.put;IDBObjectStore.prototype.put=function(v,k){if(k==='project-autosave')reportPreferenceWrites++;return put.apply(this,arguments)}`);
   const settings = '[aria-label="Report export options"]', checkbox = '.report-export-settings input[type="checkbox"]';
-  await click(settings); assert.equal(await evaluate(`document.querySelector(${JSON.stringify(checkbox)}).checked`), true);
-  await click(checkbox); await click(settings); await click(settings);
+  await click(settings); assert.equal(await evaluate(`document.querySelector(${JSON.stringify(checkbox)}).checked`), false, "new session defaults off");
+  await click(settings); await click(settings);
   assert.equal(await evaluate(`document.querySelector(${JSON.stringify(checkbox)}).checked`), false, "checkbox survives closing and reopening settings");
   await click(settings);
   const files = async (filename) => {
@@ -45,9 +45,10 @@ export async function runReportOptionChecks({ evaluate, click, load, saved, read
   await click('[aria-label="Export PDF report"]'); file = await files(pdfFilename); const enabledPdf = await inspectPdf(file.bytes);
   assert.ok(enabledPdf.texts.join(" ").includes("Harness Schematic")); assert.ok(enabledPdf.pages > disabledPdf.pages, "schematic pages are truly omitted, not left blank");
   await rename(file.path, join(output, "schematic-enabled.pdf"));
+  await click(settings); assert.equal(await evaluate(`document.querySelector(${JSON.stringify(checkbox)}).checked`), true, "explicit enabled selection survives both exports"); await click(settings);
   await new Promise(resolve => setTimeout(resolve, 850));
   assert.equal(await evaluate("reportPreferenceWrites"), 0, "changing export settings does not autosave the harness");
   assert.deepEqual(await readProject(), original); assert.deepEqual(exceptions, []);
   console.log(JSON.stringify({ result: "passed", disabledPages: disabledPdf.pages, enabledPages: enabledPdf.pages,
-    verified: ["default enabled", "retained across settings reopening", "shared HTML/PDF option", "actual enabled/disabled downloads", "no blank PDF pages", "no project/autosave changes"], output }, null, 2));
+    verified: ["default disabled", "explicit false/true retained across settings reopening and both exports", "shared HTML/PDF option", "actual enabled/disabled downloads", "no blank PDF pages", "no project/autosave changes"], output }, null, 2));
 }

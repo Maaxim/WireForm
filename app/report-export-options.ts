@@ -1,10 +1,10 @@
-/** Shared report visibility preferences; absent settings retain existing output. */
+/** Shared report visibility preferences; absent settings omit the optional schematic. */
 export interface ReportExportOptions {
   includeHarnessSchematic?: boolean;
 }
 
-export const DEFAULT_REPORT_EXPORT_OPTIONS = { includeHarnessSchematic: true } as const;
+export const DEFAULT_REPORT_EXPORT_OPTIONS = { includeHarnessSchematic: false } as const;
 
 export function shouldIncludeHarnessSchematic(options: ReportExportOptions = {}) {
-  return options.includeHarnessSchematic !== false;
+  return options.includeHarnessSchematic ?? DEFAULT_REPORT_EXPORT_OPTIONS.includeHarnessSchematic;
 }

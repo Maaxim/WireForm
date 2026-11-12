@@ -328,7 +328,7 @@ positions survive source renames and connector moves. Changed targets reset to
 defaults. **Auto Layout** also resets symbol presentation. **Show assembly
 components** is a temporary editor toggle; reports include the complete assembly.
 
-HTML and native PDF include a **Harness Schematic** section and a compact legend
+When enabled, HTML and native PDF include a **Harness Schematic** section and a compact legend
 with names, types, part numbers, calculated quantities/units, targets and location
 status. They share the editor's scene geometry and SVG primitives, using saved
 layout independently of current screen zoom/pan. HTML provides a script-free
@@ -338,12 +338,13 @@ one focus view and full text remains in the legend. Existing export validation
 continues to reject invalid harness data.
 
 The **Report export options** control beside the HTML/PDF toolbar buttons has
-an **Include Harness Schematic** checkbox, enabled by default. Turning it off
+an **Include Harness Schematic** checkbox, unchecked by default. Leaving it off
 omits the whole section, contents link, legend and PDF detail pages. The same
 choice applies to both formats and survives closing/reopening the options menu
 for the current editor session. There is no saved report-preferences store;
-reloading WireForm restores the enabled default. This setting does not modify
-the project or its schematic layout.
+reloading WireForm restores the unchecked default. Users can enable it manually,
+and explicit selections remain shared by both exports during the session. This
+setting does not modify the project or its schematic layout.
 
 Use `node --experimental-strip-types scripts/browser-property-editor-smoke.mjs
 --schematic-components` for the production UI/export regression, and

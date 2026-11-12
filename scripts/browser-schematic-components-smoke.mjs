@@ -59,6 +59,9 @@ export async function runSchematicComponentChecks({ command, evaluate, click, lo
   await click('.canvas-section .harness-view-tabs button:nth-child(2)'); await flush();
   assert.equal(await evaluate(`document.querySelectorAll('[data-schematic-annotation]').length`), 9);
   assert.ok(await evaluate(`document.querySelector('.schematic-footer').textContent.includes('Unplaced components') && document.querySelector('.schematic-footer').textContent.includes('MISSING')`));
+  await click('[aria-label="Report export options"]');
+  if (!await evaluate(`document.querySelector('.report-export-settings input[type="checkbox"]').checked`)) await click('.report-export-settings input[type="checkbox"]');
+  await click('[aria-label="Report export options"]');
   await click('[aria-label="Export HTML report"]');
   assert.ok(!await evaluate(`document.querySelector('.notice-bar').textContent.includes('Resolve validation errors')`), "normal report validation remains in effect");
   const htmlPath = join(output, htmlReportFilenameForTitle(branched.title)); let html;

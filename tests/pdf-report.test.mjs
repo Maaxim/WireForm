@@ -199,7 +199,7 @@ test("PDF renderer consumes the shared report model and native BOM rows", async 
 
 test("PDF uses sanitized diagram SVG as vector input and embeds valid connector images", () => {
   const report = htmlReport.buildHarnessReportModel(projectFixture(), SAFE_SVG);
-  const definition = pdfReport.buildHarnessPdfDocument(report);
+  const definition = pdfReport.buildHarnessPdfDocument(report, { includeHarnessSchematic: true });
   const diagramLayout = pdfReport.choosePdfDiagramLayout(report.diagramSvg);
   const svgNodes = findNodes(definition.content, (node) => typeof node.svg === "string");
   assert.ok(svgNodes.length >= 2, "original diagram and shared schematic are vector inputs");
@@ -249,7 +249,7 @@ test("PDF diagram orientation chooses the larger printable scale and restores po
 });
 
 test("every report table fills its active page width including landscape BOM and content-only tables", () => {
-  const definition = pdfReport.buildHarnessPdfDocument(htmlReport.buildHarnessReportModel(projectFixture(), SAFE_SVG));
+  const definition = pdfReport.buildHarnessPdfDocument(htmlReport.buildHarnessReportModel(projectFixture(), SAFE_SVG), { includeHarnessSchematic: true });
   let orientation = definition.pageOrientation;
   function check(content, available) {
     if (!content || typeof content !== "object") return;

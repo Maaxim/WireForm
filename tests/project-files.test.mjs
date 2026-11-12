@@ -263,7 +263,7 @@ test("schematic geometry affects its report drawing but never BOM, Onshape or Wi
   const project = harness(), wireviz = wirevizBuilder();
   const output = () => {
     const data = report.buildHarnessReportModel(project, SVG);
-    return { model: JSON.stringify(data), html: report.renderHarnessReportHtml(data), pdf: JSON.stringify(pdf.buildHarnessPdfDocument(data)),
+    return { model: JSON.stringify(data), html: report.renderHarnessReportHtml(data, { includeHarnessSchematic: true }), pdf: JSON.stringify(pdf.buildHarnessPdfDocument(data, { includeHarnessSchematic: true })),
       bom: bom.serializeBomCsv(bom.buildBomRows(project)), wireviz: YAML.stringify(wireviz(project)),
       onshape: onshape.serializeOnshapeCableWireCsv(onshape.buildOnshapeCableWireExport(project).rows) };
   };

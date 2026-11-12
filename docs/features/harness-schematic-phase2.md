@@ -158,7 +158,7 @@ Add the same schematic section to the **existing PDF report workflow**; do not i
 - Fit the entire graphic, **including symbols, callouts, and labels**, into the actual calculated bounds. Apply appropriate margins, orientation (prefer landscape for wide diagrams), and font sizing consistent with current report behavior.
 - For complex diagrams, support a clearly legible dedicated page or compatible multi-page strategy rather than shrinking a large schematic to unreadable text. When splitting is unavoidable, include clear continuation/overview context and no silent omission.
 - Include the legend/component list in the same section or immediately following it, with sensible page breaks. Avoid orphaned symbols/captions and overlapping elements.
-- Reuse the existing report export options where reasonable. An **Include Harness Schematic** option, enabled by default, may be added to existing HTML/PDF export settings if the current UX supports such toggles; otherwise include it by default.
+- Reuse the existing **Include Harness Schematic** option in HTML/PDF export settings. It defaults to unchecked; preserve explicit enabled/disabled selections and use one shared visibility policy for both formats.
 - Maintain current report content, orientation choices, and compatibility for older harness files; avoid degrading existing PDF rendering of wire colors, long labels, photographs, tables, and other sections.
 
 Test **actual PDF output**, not only the in-browser preview: render representative generated PDFs to images and inspect for missing symbols, clipped labels, distorted lines, blank/black glyphs, and incorrect page scaling.
@@ -318,6 +318,12 @@ schematicLayout.componentPresentation?: Record<ownerAndInstanceKey, {
 Inline marker dragging projects onto its permitted semantic path. Label/callout dragging changes an offset. Defaults are deterministic, separated from connector/symbol/label bounds, and use physical offset hints only for relative ordering. Manual geometry follows connector/junction changes. Changed scope, member selection, endpoint set or path identity invalidates the old anchor; defaults are restored with a diagnostic. Stale presentation entries are ignored and removed on a later layout commit. Auto Layout resets component presentation as well as node positions. One drag creates one normal project undo/autosave action; view toggles, zoom and pan remain temporary.
 
 ### Reports and security
+
+The optional **Include Harness Schematic** export checkbox now defaults to off.
+Missing export options omit the section in both formats; explicit true/false
+values are honored. The current application keeps the shared selection for the
+editor session, including across HTML/PDF exports, and has no persisted report
+preference store. The schematic output described below is included when enabled.
 
 - The existing report model now carries the shared scene. HTML adds the Harness Schematic near the original diagram, an assembly-component legend, diagnostics and unplaced entries. A local CSS checkbox enables full-size scrolling without adding scripts or network dependencies.
 - PDF uses the same generated SVG as vector input. The overview uses existing printable-area/orientation helpers. If its text would be too small, additional labeled focus views cover every symbol/label/connector at readable scale; the overview preserves complete connectivity. Partial context paths are allowed, but callout text crossing a focus boundary is omitted there and repeated completely in a covered view. The full legend follows with normal table pagination.

@@ -30,9 +30,9 @@ for (const variant of ["simple", "branched", "dense-wide"]) {
     project.schematicLayout = buildHarnessSchematicScene(project).layout;
     project.schematicLayout.connectorPositions.j2 = { x: 2400, y: 100 };
   }
-  const report = buildHarnessReportModel(project, sourceSvg), definition = buildHarnessPdfDocument(report);
+  const report = buildHarnessReportModel(project, sourceSvg), definition = buildHarnessPdfDocument(report, { includeHarnessSchematic: true });
   await writeFile(join(output, `${variant}.wireform.json`), serializeProjectFile(project));
-  await writeFile(join(output, `${variant}.html`), renderHarnessReportHtml(report));
+  await writeFile(join(output, `${variant}.html`), renderHarnessReportHtml(report, { includeHarnessSchematic: true }));
   await writeFile(join(output, `${variant}.svg`), renderSchematicSvg(report.schematic));
   const bytes = Buffer.from(await pdfmake.createPdf(definition).getBuffer()); await writeFile(join(output, `${variant}.pdf`), bytes);
   const task = pdfjs.getDocument({ data: new Uint8Array(bytes), isEvalSupported: false, disableFontFace: true,
