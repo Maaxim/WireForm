@@ -1713,6 +1713,12 @@ select:focus-visible {
   border-radius: 0 0 5px 5px;
 }
 
+.additional-component-editor .additional-piece-length {
+  min-height: 31px;
+  padding-block: 6px;
+  line-height: 1.5;
+}
+
 .calculated-quantity {
   margin: -2px 0 9px;
   padding: 6px 8px;

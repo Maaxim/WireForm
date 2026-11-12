@@ -6281,6 +6281,7 @@ function CableAdditionalComponentsSection({
                       </Field>}
                       <Field label="Piece length" hint="mm">
                         <input
+                          className="additional-piece-length"
                           type="number"
                           min={0}
                           step="any"
