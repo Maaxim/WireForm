@@ -256,6 +256,20 @@ does not retain pair pitch or direction and WireViz import cannot reconstruct
 the relationship. Individual User Library wire templates likewise do not embed
 half of a project-level pair.
 
+## Copy / Apply Part Identity
+
+**Copy / Apply Part Identity:** use **Copy Identity** in a connector, wire, cable,
+or bundle inspector, then **Apply Identity from …** on another part of the same
+type. The preview replaces complete part configuration while preserving the
+destination designator, IDs, connections and position. Unsafe structural changes
+are blocked; one Undo restores the complete change. In **Tools → Property Editor**,
+use a row’s **Copy Identity** action, select same-type destinations and choose
+**Apply Identity**. Hidden selected rows are included, the source is excluded,
+and one incompatible destination blocks the entire batch. Standalone wires use
+the **Conductors** table; cable/bundle conductor rows do not accept whole-part
+identities. See [mapping rules](docs/features/part-identity-phase1.md) and
+[multi-target workflow](docs/features/part-identity-phase2.md).
+
 ## Harness Schematic
 
 Switch from **Harness Topology** to **Harness Schematic** in the canvas toolbar

@@ -61,6 +61,8 @@ import { OptionalNumberPropertyEditor, WireGaugeEditor } from "./PropertyValueEd
 import { INSULATION_THICKNESS_HELP } from "./insulation-thickness";
 import { isOptionalNonNegativeNumber } from "./numeric-property";
 import { PropertyEditorDialog } from "./PropertyEditorDialog";
+import { PartIdentityDialog } from "./PartIdentityDialog";
+import { applyPartIdentity, extractPartIdentity, supportsPartIdentity, type PartIdentitySnapshot } from "./part-identity";
 import { projectAttachmentLimitWarnings } from "./project-files";
 import {
   bomFilenameForTitle,
@@ -967,6 +969,8 @@ export function HarnessStudio() {
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [projectFilesOpen, setProjectFilesOpen] = useState(false);
   const [propertyEditorOpen, setPropertyEditorOpen] = useState(false);
+  const [identityClipboard, setIdentityClipboard] = useState<PartIdentitySnapshot | null>(null);
+  const [identityTargetId, setIdentityTargetId] = useState<string | null>(null);
   const [harnessView, setHarnessView] = useState<"notes" | "images">("notes");
   const [newLibraryName, setNewLibraryName] = useState("");
   const [duplicateMode, setDuplicateMode] =
@@ -1234,6 +1238,12 @@ export function HarnessStudio() {
     [commitProject, project],
   );
 
+  const copyPartIdentity = useCallback((componentId: string) => {
+    const snapshot = extractPartIdentity(project, componentId);
+    setIdentityClipboard(snapshot);
+    setNotice(`Part identity copied from ${snapshot.sourceDesignator}.`);
+  }, [project]);
+
   const undo = useCallback(() => {
     const previous = pastRef.current.pop();
     if (!previous) return;
@@ -1412,6 +1422,8 @@ export function HarnessStudio() {
       setHarnessView("notes");
       setProjectFilesOpen(false);
       setPropertyEditorOpen(false);
+      setIdentityClipboard(null);
+      setIdentityTargetId(null);
       setSchematicView(false);
       setAutosaveBlocked(false);
       setPendingPort(null);
@@ -1509,7 +1521,7 @@ export function HarnessStudio() {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (projectFilesOpen || propertyEditorOpen) return;
+      if (projectFilesOpen || propertyEditorOpen || identityTargetId) return;
       const target = event.target as HTMLElement | null;
       const isEditing =
         target?.tagName === "INPUT" ||
@@ -1576,6 +1588,7 @@ export function HarnessStudio() {
     schematicView,
     projectFilesOpen,
     propertyEditorOpen,
+    identityTargetId,
     copySelection,
     pasteSelection,
     redo,
@@ -4264,6 +4277,14 @@ export function HarnessStudio() {
 
                 <div className="property-section">
                   <h3>Identity</h3>
+                  {selectedIds.length === 1 && supportsPartIdentity(selected.kind) && <div className="part-identity-actions">
+                    <button type="button" onClick={() => {
+                      try { copyPartIdentity(selected.id); }
+                      catch (problem) { setNotice(problem instanceof Error ? problem.message : "Unable to copy identity."); }
+                    }}><Copy size={13} /> Copy Identity</button>
+                    {identityClipboard && identityClipboard.projectId === project.projectId && identityClipboard.sourceId !== selected.id && identityClipboard.componentType === selected.kind &&
+                      <button type="button" onClick={() => setIdentityTargetId(selected.id)}><ClipboardPaste size={13} /> Apply Identity from {identityClipboard.sourceDesignator}</button>}
+                  </div>}
                   <div className="field-row designator-row">
                     <Field label="Designator">
                       <input
@@ -5127,7 +5148,15 @@ export function HarnessStudio() {
         />
       )}
 
+      {identityTargetId && identityClipboard && <PartIdentityDialog project={project} source={identityClipboard} targetId={identityTargetId}
+        onClose={() => setIdentityTargetId(null)} onApply={preview => {
+          if (!preview.changes.length) return;
+          updateProject(draft => { applyPartIdentity(draft, preview); }, "Part identity applied.");
+          setIdentityTargetId(null);
+        }} />}
+
       {propertyEditorOpen && <PropertyEditorDialog key={project.projectId} project={project}
+        identityClipboard={identityClipboard} onCopyIdentity={copyPartIdentity}
         onClose={() => setPropertyEditorOpen(false)} onUpdate={updateProject}
         onUndo={undo} onRedo={redo} canUndo={historyState.canUndo} canRedo={historyState.canRedo}
         validation={validation} />}

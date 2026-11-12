@@ -3,6 +3,9 @@ import { createPortal } from "react-dom";
 import { ArrowDown, ArrowUp, Redo2, Undo2, X } from "lucide-react";
 import type { HarnessProject } from "./model";
 import { PropertyBulkDialog, type PropertyBulkSession } from "./PropertyBulkDialog";
+import { PartIdentityDialog } from "./PartIdentityDialog";
+import { applyPartIdentity, summarizePartIdentityPreview, type PartIdentityPreview, type PartIdentitySnapshot } from "./part-identity";
+import { propertyIdentityComponent, propertyIdentityScope, type PropertyIdentityScope } from "./property-identity";
 import { applyPropertyTransaction, PropertyTransactionError, propertyRowLabel, reconcilePropertySelection, selectFilteredPropertyRows,
   selectPropertyRange, validatePropertyPreview, type PropertyTransactionPreview } from "./property-transactions";
 import { naturalCompare } from "./bom";
@@ -18,6 +21,8 @@ interface Props {
   onUpdate: (mutate: (draft: HarnessProject) => void, message?: string) => void;
   onUndo: () => void; onRedo: () => void; canUndo: boolean; canRedo: boolean;
   validation: { errors: string[]; warnings: string[] };
+  identityClipboard: PartIdentitySnapshot | null;
+  onCopyIdentity: (componentId: string) => void;
 }
 interface EditingCell { row: PropertyRow; column: PropertyColumn; value: string; x: number; y: number }
 const categoryTitle = (value: string) => value.charAt(0).toUpperCase() + value.slice(1);
@@ -32,6 +37,7 @@ export function PropertyEditorDialog(props: Props) {
   const [editing, setEditing] = useState<EditingCell | null>(null);
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(() => new Set());
   const [bulkSession, setBulkSession] = useState<PropertyBulkSession | null>(null);
+  const [identitySession, setIdentitySession] = useState<PropertyIdentityScope | null>(null);
   const [resultMessage, setResultMessage] = useState("");
   const rangeAnchor = useRef<string | null>(null);
   const headerCheckbox = useRef<HTMLInputElement>(null);
@@ -53,7 +59,8 @@ export function PropertyEditorDialog(props: Props) {
   const selected = useMemo(() => reconcilePropertySelection(selectedKeys, allRows), [selectedKeys, allRows]);
   const selectedRows = useMemo(() => allRows.filter((row) => selected.has(row.key)), [allRows, selected]);
   const selectedVisible = useMemo(() => rows.filter((row) => selected.has(row.key)).length, [rows, selected]);
-  const blocked = Boolean(editing || bulkSession);
+  const identityScope = useMemo(() => propertyIdentityScope(props.project, category, selectedRows.map(row => row.ref), rows.map(row => row.ref), props.identityClipboard), [props.project, props.identityClipboard, category, selectedRows, rows]);
+  const blocked = Boolean(editing || bulkSession || identitySession);
   const cellId = (key: string, column: number) => `${key}/${column}`;
   useEffect(() => {
     if (selected.size !== selectedKeys.size) setSelectedKeys(selected);
@@ -131,12 +138,20 @@ export function PropertyEditorDialog(props: Props) {
     props.onUpdate((draft) => { applyPropertyTransaction(draft, preview); }, message);
     setResultMessage(message); setBulkSession(null);
   };
+  const applyIdentity = (preview: PartIdentityPreview) => {
+    const summary = summarizePartIdentityPreview(preview);
+    if (!preview.changes.length) return;
+    const type = preview.source.componentType;
+    const message = `Identity applied to ${summary.changed} ${type}${summary.changed === 1 ? "" : "s"}.${summary.matching ? ` ${summary.matching} already matched and were unchanged.` : ""}`;
+    props.onUpdate(draft => { applyPartIdentity(draft, preview); }, message);
+    setResultMessage(message); setIdentitySession(null);
+  };
 
   return createPortal(<div className="property-editor-backdrop">
     <section className="property-editor-modal" ref={root} tabIndex={-1} role="dialog" aria-modal="true"
       aria-labelledby="property-editor-title" data-testid="property-editor" onKeyDown={(event) => {
         event.stopPropagation();
-        if (bulkSession) return;
+        if (bulkSession || identitySession) return;
         if (event.key === "Escape") { event.preventDefault(); if (editing) cancel(); else props.onClose(); return; }
         if (editing && event.key !== "Tab") return;
         const typing = (event.target as HTMLElement).matches("input,textarea,select");
@@ -153,7 +168,7 @@ export function PropertyEditorDialog(props: Props) {
       <header className="property-editor-header"><h2 id="property-editor-title">Harness Property Editor</h2>
         <button onClick={props.onUndo} disabled={!props.canUndo || blocked} aria-label="Undo property change"><Undo2 size={16} /></button>
         <button onClick={props.onRedo} disabled={!props.canRedo || blocked} aria-label="Redo property change"><Redo2 size={16} /></button>
-        <button onClick={requestClose} disabled={Boolean(bulkSession)} aria-label="Close Property Editor"><X size={19} /></button>
+        <button onClick={requestClose} disabled={Boolean(bulkSession || identitySession)} aria-label="Close Property Editor"><X size={19} /></button>
       </header>
       <div className="property-editor-tabs" role="tablist" aria-label="Component categories">
         {PROPERTY_CATEGORIES.map((value) => <button key={value} role="tab" aria-selected={category === value} disabled={blocked}
@@ -172,21 +187,24 @@ export function PropertyEditorDialog(props: Props) {
       <div className="property-selection-toolbar" aria-label="Row selection actions">
         <span data-testid="property-selection-summary">{selected.size} selected · {selectedVisible} visible · {selected.size - selectedVisible} hidden by current filter</span>
         <button onClick={() => startBulk("bulk")} disabled={blocked || !selected.size}>Edit Selected</button>
+        <button data-testid="apply-selected-identity" disabled={blocked || !identityScope.canApply} title={identityScope.reason}
+          onClick={() => { setResultMessage(""); setIdentitySession(identityScope); }}>Apply Identity</button>
         <button onClick={() => startBulk("replace")} disabled={blocked || !rows.length && !selected.size}>Find &amp; Replace</button>
         <button onClick={() => { setSelectedKeys(new Set()); rangeAnchor.current = null; }} disabled={blocked || !selected.size}>Clear Selection</button>
+        {props.identityClipboard && <span className="property-identity-source">Copied identity: {props.identityClipboard.sourceDesignator} ({props.identityClipboard.componentType})</span>}
         {resultMessage && <span className="property-bulk-result" role="status">{resultMessage}</span>}
       </div>
       <div ref={viewport} className="property-editor-table-viewport" data-testid="property-table-viewport" onScroll={(event) => setScroll({ top: event.currentTarget.scrollTop, height: event.currentTarget.clientHeight })}>
-        <table className="property-editor-table" role="grid" aria-label={`${categoryTitle(category)} properties`} aria-rowcount={rows.length + 1} aria-colcount={columns.length + 1} aria-multiselectable="true">
+        <table className="property-editor-table" role="grid" aria-label={`${categoryTitle(category)} properties`} aria-rowcount={rows.length + 1} aria-colcount={columns.length + 2} aria-multiselectable="true">
           <thead><tr><th className="property-selection-cell"><input ref={headerCheckbox} type="checkbox" aria-label={`Select all filtered ${category}`}
             disabled={blocked || !rows.length} checked={rows.length > 0 && selectedVisible === rows.length}
             onChange={(event) => setSelectedKeys((previous) => selectFilteredPropertyRows(previous, rows, event.target.checked))} /></th>
             {columns.map((column) => <th key={column.id} data-property={column.id} className={`property-col-${column.sizing}`} aria-sort={sort.column === column.id ? sort.descending ? "descending" : "ascending" : "none"}>
             <button disabled={blocked} onClick={() => setSort({ column: column.id, descending: sort.column === column.id ? !sort.descending : false })}>
               {column.title}{sort.column === column.id && (sort.descending ? <ArrowDown size={12} /> : <ArrowUp size={12} />)}</button>
-          </th>)}</tr></thead>
+          </th>)}<th className="property-identity-action-cell">Actions</th></tr></thead>
           <tbody>
-            {range.start > 0 && <tr className="property-spacer" aria-hidden="true"><td colSpan={columns.length + 1} style={{ height: range.start * PROPERTY_ROW_HEIGHT }} /></tr>}
+            {range.start > 0 && <tr className="property-spacer" aria-hidden="true"><td colSpan={columns.length + 2} style={{ height: range.start * PROPERTY_ROW_HEIGHT }} /></tr>}
             {rows.slice(range.start, range.end).map((row, offset) => <tr key={row.key} aria-rowindex={range.start + offset + 2} aria-selected={selected.has(row.key)} data-property-row={row.key}>
               <td className="property-selection-cell" role="gridcell"><input type="checkbox" aria-label={`Select ${propertyRowLabel(row)}`} checked={selected.has(row.key)} disabled={blocked}
                 data-select-component={row.component.id} data-select-conductor={row.ref.conductorId} onChange={() => undefined}
@@ -222,8 +240,15 @@ export function PropertyEditorDialog(props: Props) {
                   <span className="property-cell-value">{column.editor === "color" && <WireColorSwatch code={String(column.get(row))} />}{display || <span className="property-empty">—</span>}</span>
                 </td>;
               })}
+              <td role="gridcell" className="property-identity-action-cell">
+                {propertyIdentityComponent(row) ? <button disabled={blocked} data-copy-identity={row.component.id} aria-label={`Copy identity from ${row.component.designator}`}
+                  onClick={() => {
+                    try { props.onCopyIdentity(row.component.id); setResultMessage(`Identity copied from ${row.component.designator}.`); }
+                    catch (problem) { setResultMessage(problem instanceof Error ? problem.message : "Unable to copy identity."); }
+                  }}>Copy Identity</button> : <span title="This row is not a standalone part identity.">—</span>}
+              </td>
             </tr>)}
-            {range.end < rows.length && <tr className="property-spacer" aria-hidden="true"><td colSpan={columns.length + 1} style={{ height: (rows.length - range.end) * PROPERTY_ROW_HEIGHT }} /></tr>}
+            {range.end < rows.length && <tr className="property-spacer" aria-hidden="true"><td colSpan={columns.length + 2} style={{ height: (rows.length - range.end) * PROPERTY_ROW_HEIGHT }} /></tr>}
           </tbody>
         </table>
         {!rows.length && <p className="property-editor-empty">{allRows.length ? "No components match the search or filter." : `No ${category} in this project.`}</p>}
@@ -256,6 +281,8 @@ export function PropertyEditorDialog(props: Props) {
       </form>}
       {bulkSession && <PropertyBulkDialog project={props.project} category={category} session={bulkSession}
         onClose={() => setBulkSession(null)} onApply={applyBulk} />}
+      {identitySession && props.identityClipboard && <PartIdentityDialog project={props.project} source={props.identityClipboard}
+        targetIds={identitySession.targetIds} scope={identitySession} onClose={() => setIdentitySession(null)} onApply={applyIdentity} />}
     </section>
   </div>, document.body);
 }
