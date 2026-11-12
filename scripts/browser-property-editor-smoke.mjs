@@ -85,7 +85,10 @@ try {
   await command("Emulation.setDeviceMetricsOverride", { width: 1700, height: 1050, deviceScaleFactor: 1, mobile: false });
   await command("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: output });
   await saved(); await evaluate("window.confirm=()=>true");
-  if (process.argv.includes("--center-placement")) {
+  if (process.argv.includes("--onshape-lengths")) {
+    const { runOnshapeLengthChecks } = await import("./browser-onshape-lengths-smoke.mjs");
+    await runOnshapeLengthChecks({ command, evaluate, click, load, saved, readProject, waitFor, setValue, flush, output, exceptions });
+  } else if (process.argv.includes("--center-placement")) {
     const { runCenterPlacementChecks } = await import("./browser-center-placement-smoke.mjs");
     await runCenterPlacementChecks({ command, evaluate, click, load, saved, readProject, waitFor, setValue, flush, output, exceptions });
   } else if (process.argv.includes("--report-tables")) {

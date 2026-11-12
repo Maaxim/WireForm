@@ -55,6 +55,9 @@ import {
 } from "lucide-react";
 import YAML from "yaml";
 import { ProjectFilesDialog } from "./ProjectFilesDialog";
+import { OnshapeLengthsDialog } from "./OnshapeLengthsDialog";
+import { MAX_ONSHAPE_LENGTH_FILE_BYTES, parseOnshapeLengthFile, type OnshapeLengthFile } from "./onshape-length-file";
+import { applyOnshapeLengths } from "./onshape-length-import";
 import { Field } from "./EditorField";
 import { WireColorEditor, WireColorSwatch } from "./WireColorEditor";
 import { OptionalNumberPropertyEditor, WireGaugeEditor } from "./PropertyValueEditors";
@@ -961,6 +964,7 @@ export function HarnessStudio() {
   // across menu openings and project changes without touching project autosave.
   const [reportExportOptions, setReportExportOptions] = useState<ReportExportOptions>({ ...DEFAULT_REPORT_EXPORT_OPTIONS });
   const [onshapeExportOpen, setOnshapeExportOpen] = useState(false);
+  const [onshapeLengthImport, setOnshapeLengthImport] = useState<{ file: OnshapeLengthFile; filename: string } | null>(null);
   const [onshapeWarningsAcknowledged, setOnshapeWarningsAcknowledged] =
     useState(false);
   const [libraries, setLibraries] = useState<LibraryCollection>(() =>
@@ -989,6 +993,7 @@ export function HarnessStudio() {
   const libraryInputRef = useRef<HTMLInputElement | null>(null);
   const projectInputRef = useRef<HTMLInputElement | null>(null);
   const yamlInputRef = useRef<HTMLInputElement | null>(null);
+  const onshapeLengthsInputRef = useRef<HTMLInputElement | null>(null);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
   const harnessImagesInputRef = useRef<HTMLInputElement | null>(null);
   const harnessImageReplaceInputRef = useRef<HTMLInputElement | null>(null);
@@ -1422,6 +1427,7 @@ export function HarnessStudio() {
       setSelectedIds(firstId ? [firstId] : []);
       setHarnessView("notes");
       setProjectFilesOpen(false);
+      setOnshapeLengthImport(null);
       setPropertyEditorOpen(false);
       setIdentityClipboard(null);
       setIdentityTargetId(null);
@@ -1522,7 +1528,7 @@ export function HarnessStudio() {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (projectFilesOpen || propertyEditorOpen || identityTargetId) return;
+      if (projectFilesOpen || propertyEditorOpen || identityTargetId || onshapeLengthImport) return;
       const target = event.target as HTMLElement | null;
       const isEditing =
         target?.tagName === "INPUT" ||
@@ -1589,6 +1595,7 @@ export function HarnessStudio() {
     schematicView,
     projectFilesOpen,
     propertyEditorOpen,
+    onshapeLengthImport,
     identityTargetId,
     copySelection,
     pasteSelection,
@@ -3108,14 +3115,15 @@ export function HarnessStudio() {
                 onChange={(event) => { const includeHarnessSchematic = event.target.checked; setReportExportOptions(previous => ({ ...previous, includeHarnessSchematic })); }} />Include Harness Schematic</label>
             </div>
           </details>
-          <button
-            className="icon-button"
-            onClick={() => yamlInputRef.current?.click()}
-            aria-label="Import WireViz YAML"
-            title="Import existing WireViz YAML"
-          >
-            <FileUp size={16} />
-          </button>
+          <details className="tools-menu import-menu" onKeyDown={event => {
+            if (event.key === "Escape") { event.stopPropagation(); event.currentTarget.open = false; event.currentTarget.querySelector("summary")?.focus(); }
+          }}>
+            <summary className="icon-button" aria-label="Import" title="Import"><FileUp size={16} /><ChevronDown size={12} /></summary>
+            <div role="menu" aria-label="Import options">
+              <button role="menuitem" aria-label="Import WireViz YAML" onClick={event => { event.currentTarget.closest("details")!.open = false; yamlInputRef.current?.click(); }}>WireViz YAML</button>
+              <button role="menuitem" aria-label="Import Onshape Lengths" onClick={event => { event.currentTarget.closest("details")!.open = false; onshapeLengthsInputRef.current?.click(); }}>Onshape Lengths</button>
+            </div>
+          </details>
           <button
             className="icon-button"
             onClick={undo}
@@ -3190,6 +3198,14 @@ export function HarnessStudio() {
               if (file) void openProjectFile(file);
             }}
           />
+          <input ref={onshapeLengthsInputRef} data-testid="onshape-length-input" type="file" accept=".tsv,.csv,text/tab-separated-values,text/csv" hidden
+            onChange={async event => {
+              const file = event.target.files?.[0]; event.target.value = ""; if (!file) return;
+              try {
+                if (file.size > MAX_ONSHAPE_LENGTH_FILE_BYTES) throw new Error("Onshape length files must be 5 MB or smaller.");
+                setOnshapeLengthImport({ file: parseOnshapeLengthFile(await file.text()), filename: file.name });
+              } catch (failure) { setNotice(failure instanceof Error ? failure.message : "Unable to read Onshape lengths."); }
+            }} />
           <input
             ref={yamlInputRef}
             type="file"
@@ -5161,6 +5177,13 @@ export function HarnessStudio() {
         onClose={() => setPropertyEditorOpen(false)} onUpdate={updateProject}
         onUndo={undo} onRedo={redo} canUndo={historyState.canUndo} canRedo={historyState.canRedo}
         validation={validation} />}
+
+      {onshapeLengthImport && <OnshapeLengthsDialog key={project.projectId} project={project} file={onshapeLengthImport.file} filename={onshapeLengthImport.filename}
+        onClose={() => setOnshapeLengthImport(null)} onApply={preview => {
+          if (!preview.changes.length) return;
+          updateProject(draft => { applyOnshapeLengths(draft, preview); }, `Imported Onshape lengths for ${preview.changes.length} component(s).`);
+          setOnshapeLengthImport(null);
+        }} />}
 
       {onshapeExportOpen && (
         <div

@@ -4,7 +4,7 @@
 **Target:** `maxim/new_features`
 **Status:** Implemented and verified with Onshape, confirmed by the user on 2026-10-30.
 
-**Roadmap:** Phase 1 completed and verified; Phases 2–5 cancelled; Phase 6 (importing Onshape-calculated wire lengths) remains a potential future feature.
+**Roadmap:** Export Phase 1 completed and verified; export Phases 2–5 cancelled. Native Onshape length re-import now has its own implemented Phase 1, documented in `docs/features/onshape-length-import.md`.
 
 This document records the completed exporter, its technical contract and verification history. Development-phase information stays in internal documentation and is not presented in the export UI.
 
@@ -400,7 +400,7 @@ Do not add these to the Phase 1 CSV without verified support:
 
 - **Phase 1: COMPLETED AND VERIFIED** by the user with Onshape. Maintain the current single comprehensive exporter as an ordinary native feature.
 - **Phases 2–5: CANCELLED.** Former geometry, grouping, shield-extension and other export-roadmap ideas are no longer planned.
-- **Phase 6: Potential future development.** Import Onshape-calculated 3D routing lengths for review/comparison with WireForm-approved lengths. No implementation, controls or coming-soon UI are included now.
+- **Length re-import:** Implemented as a separate native feature with a preview/validate/apply workflow. See `docs/features/onshape-length-import.md`; the completed CSV exporter remains unchanged.
 - The internal roadmap is not displayed in the export workflow. No profiles, compatibility modes or separate files are introduced.
 
 ## 13. Completion checklist
@@ -483,6 +483,17 @@ Do not add these to the Phase 1 CSV without verified support:
 - Insulation values are plain decimal millimeters, including explicit `0`; blanks remain empty. Configure the Onshape import mapping for millimeters. The established verified exporter workflow is unchanged; no new Onshape import was performed in this environment for the appended field.
 - HTML/PDF report models and content, BOM CSV and standard WireViz YAML were compared before/after insulation assignment and are unchanged. The diagram/topology, contacts, strips, colors, IDs, twisted pairs and length overrides remain intact.
 - Verification: `npm run test:insulation` passed 46 tests/subtests; the full `npm test` run passed 353 tests, including the production build. Lint and typecheck passed. Isolated production Chrome exercised all three inspectors, zero/clear/invalid typing, duplication, property cells, bulk Set/Clear/no-op and undo/redo, inherited read-only values, save/reopen, and an actual 26-conductor CSV download with 14 columns and unchanged original fields.
+
+### Native length re-import verification (2026-11-12)
+
+- Added Import → Onshape Lengths for local UTF-8 TSV/CSV tables, without changing the native project schema or the verified 14-column exporter.
+- Parsed the user-provided `table.tsv`: 16 cable rows and 40 conductors, with zero-width hierarchy characters, persistent UUIDs and branched destinations. The regression fixture preserves the source table. Tests construct an explicit matching representative harness because the original native harness was not supplied.
+- UUID matching is verified against the existing `conductorUuids` map; component/designator, member identity and reversible physical endpoint matching provide further resolution paths. Ambiguities, source duplicates, membership conflicts and stale previews require correction or deselection. Non-length attributes are never written.
+- Exact decimal ceiling defaults to 10 mm; branch alignment defaults off. Manual edits and explicit selections survive recalculation. Bundle defaults/overrides preserve deselected effective lengths. Multicore cable updates enforce their existing shared-length model and cannot change deselected members.
+- Preview reuses WireForm swatches, including ordered bi-colors. Jacket color, overall diameter and minimum bend radius have no equivalent stored model fields and are explicitly unavailable/not comparable. The official wiring tech tip describes diameter as routing geometry and bend radius as a minimum constraint; no inferred physical-geometry fields were added.
+- Automated coverage includes parser/source-line diagnostics, TSV/CSV/BOM, 16/40 hierarchy, exact rounding, longest-member alignment, branching in either current or imported endpoints, persistent/manual/reversed-endpoint matching, duplicate/malformed identities, missing members, selection preservation, shared-cable conflicts, source/manual length errors, color aliases/order, stale atomic application, idempotence, native persistence and accessory placement. The full suite passed 554 tests; lint and production build passed.
+- Production Chrome verification covers the 56-row preview, Import menu, rounding/manual resets, grouped search/collapse, narrow viewport layout, zero preview autosaves, one apply/autosave, one-step Undo/Redo, deselected-child preservation, cancellation, idempotent re-import and manual/bicolor mismatch handling.
+- No authenticated live Onshape round-trip verification was performed for re-import. The completed exporter retains its previously user-confirmed verification status. Re-import stores only approved lengths in existing fields; original Onshape rows and comparison metadata remain transient.
 
 ## 15. External references (ordered by direct relevance)
 
