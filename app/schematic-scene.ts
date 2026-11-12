@@ -120,7 +120,8 @@ export function buildHarnessSchematicScene(project: HarnessProject, options: { l
     const fraction = (rank + 1) / (peerCount + 1);
     const nearStart = !annotation.nearConnectorId || path?.connectorIds[0] === annotation.nearConnectorId;
     const initialT = annotation.nearConnectorId ? nearStart ? .08 + fraction * .25 : .92 - fraction * .25 : .12 + fraction * .76;
-    const t = compatible ? saved.positionOnPath ?? initialT : initialT;
+    // A saved graphical adjustment must never turn relative Center into a fixed position.
+    const t = annotation.centered ? .5 : compatible ? saved.positionOnPath ?? initialT : initialT;
     const group = graph.groups.find(group => group.id === annotation.groupId);
     const associationPoints = annotation.connectorIds?.map(id => ({ x: layout.connectorPositions[id].x + SCHEMATIC_BOX.width, y: layout.connectorPositions[id].y + SCHEMATIC_BOX.height / 2 }));
     const anchor = annotation.placementConfidence === "unresolved" ? undefined : associationPoints?.length ? {
@@ -130,7 +131,7 @@ export function buildHarnessSchematicScene(project: HarnessProject, options: { l
       : annotation.connectorId ? { x: layout.connectorPositions[annotation.connectorId].x + SCHEMATIC_BOX.width, y: layout.connectorPositions[annotation.connectorId].y + SCHEMATIC_BOX.height / 2 }
       : group?.junctionId ? layout.junctionPositions[group.junctionId] : group ? pointOnSchematicPath(paths.find(path => path.groupId === group.id)!, .5) : undefined;
     const inline = Boolean(path && (annotation.scope === "whole-group" || annotation.scope === "wire")
-      && (compatible && saved.symbolMode ? saved.symbolMode === "inline" : Math.hypot(path.to.x - path.from.x, path.to.y - path.from.y) >= peerCount * 60));
+      && (annotation.centered || (compatible && saved.symbolMode ? saved.symbolMode === "inline" : Math.hypot(path.to.x - path.from.x, path.to.y - path.from.y) >= peerCount * 60)));
     const offset = compatible && saved.labelOffset ? { ...saved.labelOffset } : { x: 38, y: -72 };
     const labelLines = [...wrapped(annotation.label), ...wrapped(annotation.target)];
     const width = Math.max(100, ...labelLines.map(value => estimatePdfTextWidth(value, 12) * 1.25 + 20));

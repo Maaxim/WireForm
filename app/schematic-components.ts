@@ -1,6 +1,7 @@
 import { additionalComponentQuantity } from "./additional-components.ts";
+import { centerPlacementText, resolveCenterPlacement, selectedPlacementConductors } from "./additional-component-placement.ts";
 import { resolveConnectorEndpoint } from "./connection-topology.ts";
-import { CONNECTOR_KINDS, type HarnessProject, type AdditionalComponent, type HarnessComponent } from "./model.ts";
+import { CONNECTOR_KINDS, type HarnessProject, type AdditionalComponent } from "./model.ts";
 import type { HarnessSchematicGraph } from "./harness-schematic.ts";
 
 export type SchematicSymbol = "ferrite" | "label" | "heat-shrink" | "sleeve" | "band" | "generic";
@@ -24,6 +25,7 @@ export interface SchematicAnnotation {
   connectorId?: string;
   connectorIds?: string[];
   nearConnectorId?: string;
+  centered?: boolean;
   anchorId: string;
   placementConfidence: "explicit" | "schematic-default" | "unresolved";
   status: string;
@@ -40,18 +42,6 @@ export function schematicSymbol(type: string): SchematicSymbol {
   if (/sleev|braid|tube|tubing/.test(value)) return "sleeve";
   if (/tie|clip|tape|band/.test(value)) return "band";
   return "generic";
-}
-
-function selectedConductors(owner: HarnessComponent, selections: Array<string | number>) {
-  const indexes = new Set<number>(), warnings: string[] = [];
-  for (const selection of selections) {
-    const number = Number(selection);
-    const matches = Number.isInteger(number) && number >= 1 && number <= owner.wireCount ? [number - 1]
-      : owner.wireLabels.flatMap((label, index) => label === String(selection) && index < owner.wireCount ? [index] : []);
-    if (matches.length !== 1) warnings.push(`${owner.designator}: conductor "${selection}" is ${matches.length ? "ambiguous" : "missing"}.`);
-    else indexes.add(matches[0]);
-  }
-  return { indexes: [...indexes].sort((a, b) => a - b), warnings };
 }
 
 /** Resolve canonical ownership/placement once, never by looking at SVG proximity. */
@@ -74,12 +64,13 @@ export function resolveSchematicComponents(project: Pick<HarnessProject, "compon
         quantity, quantityDisplay: `${quantity}${source.unit?.trim() ? ` ${source.unit.trim()}` : ""}`, symbol: schematicSymbol(source.type ?? ""),
         scope: "unplaced", target: owner.designator, memberIds: [], anchorId: "", placementConfidence: "unresolved", status: "", warnings,
         // Physical offsets establish ordering only; they never turn into pixels.
-        order: Number.isFinite(placement?.offsetMm) ? placement!.offsetMm! : sourceIndex,
+        order: placement?.end !== "center" && Number.isFinite(placement?.offsetMm) ? placement!.offsetMm! : sourceIndex,
         presentationStable: Boolean(source.id) && !isDuplicate,
       };
       const fail = (message: string) => { warnings.push(`${owner.designator} / ${annotation.label}: ${message}`); annotation.status = message; };
       if (placement?.scope && !["cable", "wire", "termination"].includes(placement.scope)) fail("Unsupported attachment scope.");
-      else if (placement?.end && !["from", "to", "both"].includes(placement.end)) fail("Unsupported attachment end.");
+      else if (placement?.end && !["from", "to", "both", "center"].includes(placement.end)) fail("Unsupported attachment end.");
+      else if (placement?.end === "center" && CONNECTOR_KINDS.includes(owner.kind)) fail("Center placement requires a wire, cable or bundle.");
       else if (CONNECTOR_KINDS.includes(owner.kind)) {
         if (placement?.wireIds?.length) fail("Conductor selection cannot be resolved on a connector-owned component.");
         else { annotation.scope = "connector"; annotation.connectorId = owner.id; annotation.target = `Connector ${owner.designator}`; annotation.placementConfidence = "explicit"; }
@@ -88,7 +79,7 @@ export function resolveSchematicComponents(project: Pick<HarnessProject, "compon
         if (!group) fail("No schematic group exists for this owner.");
         else {
           annotation.groupId = group.id;
-          const selected = selectedConductors(owner, placement?.wireIds ?? []);
+          const selected = selectedPlacementConductors(owner, placement?.wireIds ?? []);
           warnings.push(...selected.warnings);
           const subset = Boolean(placement?.wireIds?.length || placement?.scope === "wire");
           const standalone = owner.kind === "wire" && owner.wireCount === 1;
@@ -101,7 +92,7 @@ export function resolveSchematicComponents(project: Pick<HarnessProject, "compon
               ? `${owner.kind} ${owner.designator} / ${indexes.map(index => `cond. ${index + 1}${owner.wireLabels[index] ? ` (${owner.wireLabels[index]})` : ""}`).join(", ")}`
               : `Whole ${owner.kind} ${owner.designator}`;
             const end = placement?.end;
-            if (end) annotation.target += ` / ${end === "both" ? "both ends" : `${end} end`}`;
+            if (end) annotation.target += ` / ${end === "center" ? centerPlacementText(owner, placement!) : end === "both" ? "both ends" : `${end} end`}`;
             const side = end === "from" ? "left" : end === "to" ? "right" : undefined;
             const endpoints = project.links.flatMap(link => {
               const own = [link.from, link.to].find(port => port.nodeId === owner.id && /^wire:\d+$/.test(port.portId)
@@ -112,7 +103,22 @@ export function resolveSchematicComponents(project: Pick<HarnessProject, "compon
             });
             const connectorIds = [...new Set(endpoints)];
             const groupPaths = paths.filter(path => path.groupId === group.id);
-            if (side && connectorIds.length !== 1) fail(`The ${end} end is ${connectorIds.length ? "ambiguous across connectors" : "unconnected"}; no branch was guessed.`);
+            if (end === "center") {
+              const center = resolveCenterPlacement(owner, placement!);
+              warnings.push(...center.warnings);
+              annotation.centered = true;
+              if (!center.resolved) fail("Center placement is unresolved; specify a valid parent length and conductor selection.");
+              else if (groupPaths.length === 1) {
+                annotation.pathId = groupPaths[0].id;
+                annotation.placementConfidence = "explicit";
+                annotation.status = "Centered on the parent; schematic symbol size is not a manufacturing dimension.";
+              } else if (!groupPaths.length) fail("The owning group has no connected schematic path.");
+              else {
+                annotation.placementConfidence = "explicit";
+                annotation.status = "Center distance resolved; group callout retained because a branched schematic has no unique physical center path.";
+              }
+            }
+            else if (side && connectorIds.length !== 1) fail(`The ${end} end is ${connectorIds.length ? "ambiguous across connectors" : "unconnected"}; no branch was guessed.`);
             else if (placement?.scope === "termination") {
               if (!connectorIds.length) fail("No connected termination was resolved.");
               else {

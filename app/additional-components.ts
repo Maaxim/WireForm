@@ -10,6 +10,7 @@ import {
 } from "./model.ts";
 import { getEffectiveBundleConductorLength } from "./bundle-conductors.ts";
 import { parseLengthMeters } from "./length.ts";
+import { resolveCenterPlacement } from "./additional-component-placement.ts";
 
 export { parseLengthMeters } from "./length.ts";
 
@@ -267,6 +268,9 @@ export function validateAdditionalComponents(project: HarnessProject) {
       }
       const placement = component.placement;
       if (!placement) continue;
+      if (placement.end === "center") {
+        warnings.push(...resolveCenterPlacement(owner, placement).warnings.map(message => `${label}: ${message}`));
+      }
       if (
         placement.offsetMm !== undefined &&
         (!Number.isFinite(placement.offsetMm) || placement.offsetMm < 0)

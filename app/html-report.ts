@@ -11,6 +11,7 @@ import {
   additionalComponentQuantity,
   placementConductorText,
 } from "./additional-components.ts";
+import { centerPlacementText } from "./additional-component-placement.ts";
 import {
   componentApprovedAlternatives,
   formatApprovedAlternatives,
@@ -536,7 +537,8 @@ function buildCables(project: HarnessProject): ReportCable[] {
           (additional) => {
             const placement = additional.placement;
             const placementParts: string[] = [];
-            if (placement?.end === "both") placementParts.push("Both ends");
+            if (placement?.end === "center") placementParts.push(centerPlacementText(component, placement));
+            else if (placement?.end === "both") placementParts.push("Both ends");
             else if (placement?.end === "from") {
               placementParts.push(
                 placement.offsetMm !== undefined
@@ -561,7 +563,8 @@ function buildCables(project: HarnessProject): ReportCable[] {
             if (
               placement?.offsetMm !== undefined &&
               placement.end !== "from" &&
-              placement.end !== "to"
+              placement.end !== "to" &&
+              placement.end !== "center"
             ) {
               placementParts.push(`${placement.offsetMm} mm offset`);
             }

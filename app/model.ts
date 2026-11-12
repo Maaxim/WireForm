@@ -77,7 +77,8 @@ export interface ConnectorShieldTermination {
 }
 
 export type AdditionalComponentScope = "cable" | "wire" | "termination";
-export type AdditionalComponentEnd = "from" | "to" | "both";
+// Center is relative to the current parent length, never a stored offset.
+export type AdditionalComponentEnd = "from" | "to" | "both" | "center";
 
 export interface AdditionalComponentPlacement {
   scope?: AdditionalComponentScope;
@@ -556,7 +557,7 @@ function normalizeAdditionalComponentPlacement(
   const scope = ["cable", "wire", "termination"].includes(String(source.scope))
     ? (String(source.scope) as AdditionalComponentScope)
     : undefined;
-  const end = ["from", "to", "both"].includes(String(source.end))
+  const end = ["from", "to", "both", "center"].includes(String(source.end))
     ? (String(source.end) as AdditionalComponentEnd)
     : undefined;
   const wireIds = Array.isArray(source.wireIds)

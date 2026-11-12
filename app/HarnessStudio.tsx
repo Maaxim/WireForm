@@ -100,6 +100,7 @@ import {
   validateAdditionalComponents,
   type AdditionalComponentPreset,
 } from "./additional-components";
+import { centerPlacementText, resolveCenterPlacement } from "./additional-component-placement";
 import {
   cloneApprovedAlternativesWithNewIds,
   createApprovedPartAlternative,
@@ -6225,6 +6226,7 @@ function CableAdditionalComponentsSection({
                                 scope:
                                   (event.target.value as AdditionalComponentPlacement["scope"]) ||
                                   undefined,
+                                ...(event.target.value === "termination" && placement?.end === "center" ? { end: undefined } : {}),
                               })
                             }
                           >
@@ -6236,7 +6238,7 @@ function CableAdditionalComponentsSection({
                           <ChevronDown size={13} />
                         </div>
                       </Field>
-                      <Field label="End">
+                      <Field label="Position">
                         <div className="select-wrap">
                           <select
                             value={placement?.end ?? ""}
@@ -6245,6 +6247,10 @@ function CableAdditionalComponentsSection({
                                 end:
                                   (event.target.value as AdditionalComponentPlacement["end"]) ||
                                   undefined,
+                                ...(event.target.value === "center" ? {
+                                  offsetMm: undefined,
+                                  ...(placement?.scope === "termination" ? { scope: placement.wireIds?.length ? "wire" : "cable" } : {}),
+                                } : {}),
                               })
                             }
                           >
@@ -6252,13 +6258,14 @@ function CableAdditionalComponentsSection({
                             <option value="from">From</option>
                             <option value="to">To</option>
                             <option value="both">Both ends</option>
+                            <option value="center">Center</option>
                           </select>
                           <ChevronDown size={13} />
                         </div>
                       </Field>
                     </div>
                     <div className="field-row">
-                      <Field label="Offset from end" hint="mm">
+                      {placement?.end !== "center" && <Field label="Offset from end" hint="mm">
                         <input
                           type="number"
                           min={0}
@@ -6271,7 +6278,7 @@ function CableAdditionalComponentsSection({
                           }
                           placeholder="Optional"
                         />
-                      </Field>
+                      </Field>}
                       <Field label="Piece length" hint="mm">
                         <input
                           type="number"
@@ -6287,6 +6294,10 @@ function CableAdditionalComponentsSection({
                         />
                       </Field>
                     </div>
+                    {placement?.end === "center" && <div className="section-note" role="status">
+                      <p>{centerPlacementText(cable, placement)}</p>
+                      {resolveCenterPlacement(cable, placement).warnings.map(message => <p key={message}>{message}</p>)}
+                    </div>}
                     {(placement?.scope === "wire" ||
                       placement?.scope === "termination" ||
                       placement?.wireIds?.length) && (

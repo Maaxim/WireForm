@@ -90,6 +90,10 @@ export function HarnessSchematic({ project, onLayoutChange, onTopology, onUndo, 
   const startDrag = (event: React.PointerEvent, node?: NodeSelection) => {
     if (event.button !== 0 && event.button !== 1) return;
     if (node?.kind === "annotation" && !scene.annotations.find(annotation => annotation.id === node.id)?.presentationStable) return;
+    // Center is a physical placement constraint; its label remains independently movable.
+    if (node?.kind === "annotation" && node.adjust === "marker" && scene.annotations.find(annotation => annotation.id === node.id)?.centered) {
+      event.preventDefault(); event.stopPropagation(); setSelection(node); setSelectedGroup(null); return;
+    }
     event.preventDefault(); event.stopPropagation();
     svg.current?.setPointerCapture(event.pointerId);
     setFitMode(false);
