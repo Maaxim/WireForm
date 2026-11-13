@@ -100,6 +100,9 @@ export function componentToTemplate(
     conductorUuids: _conductorUuids,
     ...templateComponent
   } = structuredClone(component);
+  // A template cannot own connectors from the source project. Procurement is instance data.
+  delete templateComponent.procurementType;
+  delete templateComponent.purchasedAssembly;
   const timestamp = now();
   return {
     id: createId("template"),

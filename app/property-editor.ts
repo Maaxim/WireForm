@@ -111,6 +111,9 @@ export function propertyColumns(category: PropertyCategory): readonly PropertyCo
     { id: "pinCount", title: "Pin count", editor: "readonly", sizing: "compact", get: (row) => row.component.pinCount },
     { id: "kind", title: "Connector type", editor: "readonly", sizing: "content", get: (row) => row.component.kind }];
   if (category !== "conductors") return [designator, ...metadata(), { ...length, title: category === "bundles" ? "Default length" : "Length" }, gauge, insulation,
+    { id: "procurementType", title: "Procurement Type", editor: "readonly", sizing: "content", get: row => row.component.procurementType === "purchasedAssembly" ? "Purchased Cable Assembly" : "Individual Components" },
+    { id: "assemblyManufacturer", title: "Assembly Manufacturer", editor: "readonly", sizing: "content", get: row => row.component.purchasedAssembly?.manufacturer ?? "" },
+    { id: "assemblyMpn", title: "Assembly MPN", editor: "readonly", sizing: "content", get: row => row.component.purchasedAssembly?.mpn ?? "" },
     { id: "wireCount", title: "Conductors", editor: "readonly", sizing: "compact", get: (row) => row.component.wireCount }];
   return [
     { ...designator, id: "parent", title: "Parent" },

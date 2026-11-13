@@ -185,6 +185,7 @@ export function renderSchematicSvg(scene: HarnessSchematicScene, bounds = scene.
   const detail = bounds !== scene.bounds;
   const contains = (rect: LayoutRect) => rect.x >= bounds.minX && rect.y >= bounds.minY && rect.x + rect.width <= bounds.maxX && rect.y + rect.height <= bounds.maxY;
   const drawing = scene.entities.map(entity => {
+    if (detail && entity.kind === "group" && entity.labelBounds && !contains(entity.labelBounds)) return "";
     if (detail && entity.kind === "connector" && !contains({ ...entity.position!, ...SCHEMATIC_BOX })) return "";
     if (detail && entity.kind === "annotation" && (!contains(entity.labelBounds!) || !contains({ x: entity.position!.x - 30, y: entity.position!.y - 30, width: 60, height: 60 }))) return "";
     // Focus pages retain partial connection paths as context, but never cut a

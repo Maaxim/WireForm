@@ -66,6 +66,8 @@ import { getEffectiveBundleConductorLength } from "./bundle-conductors.ts";
 import { buildHarnessSchematicScene, renderSchematicSvg, SCHEMATIC_LOCATION_NOTE, type HarnessSchematicScene } from "./schematic-scene.ts";
 import type { PlacedSchematicAnnotation } from "./schematic-scene.ts";
 import { shouldIncludeHarnessSchematic, type ReportExportOptions } from "./report-export-options.ts";
+import { requireValidPurchasedAssemblies, manufacturingProject, isFactoryConnectorLock } from "./purchased-assemblies.ts";
+import { addPurchasedAssemblyCallouts, addPurchasedAssemblyDiagramSvg, buildPurchasedAssemblyReport, PURCHASED_ASSEMBLY_COLUMNS, type ReportPurchasedAssembly } from "./purchased-assembly-report.ts";
 
 export interface ReportProjectMetadata {
   title: string;
@@ -199,6 +201,8 @@ export interface ReportHarnessImage {
 }
 
 export interface HarnessReportModel {
+  purchasedAssemblies?: ReportPurchasedAssembly[];
+  assemblyAccessories?: Pick<ReportCable, "designator" | "additionalComponents">[];
   project: ReportProjectMetadata;
   diagramSvg: string;
   schematic: HarnessSchematicScene;
@@ -371,8 +375,9 @@ function safePhoto(component: HarnessComponent) {
   };
 }
 
-function buildConnectors(project: HarnessProject): ReportConnector[] {
+function buildConnectors(project: HarnessProject, include: (component: HarnessComponent) => boolean = () => true): ReportConnector[] {
   return project.components
+    .filter(include)
     .filter((component) => CONNECTOR_KINDS.includes(component.kind))
     .sort((left, right) => naturalCompare(left.designator, right.designator))
     .map((component) => {
@@ -446,8 +451,9 @@ function buildConnectors(project: HarnessProject): ReportConnector[] {
     });
 }
 
-function buildCables(project: HarnessProject): ReportCable[] {
+function buildCables(project: HarnessProject, include: (component: HarnessComponent) => boolean = () => true): ReportCable[] {
   return project.components
+    .filter(include)
     .filter((component) => CABLE_KINDS.includes(component.kind))
     .sort((left, right) => naturalCompare(left.designator, right.designator))
     .map((component) => {
@@ -890,7 +896,23 @@ export function buildHarnessReportModel(
   project: HarnessProject,
   diagramSvg: string,
 ): HarnessReportModel {
+  const classification = requireValidPurchasedAssemblies(project);
+  const manufacturing = manufacturingProject(project, classification);
+  // Keep non-factory endpoints for pigtail assembly termination instructions.
+  const instructions = { ...project, links: project.links.filter(link => !classification.factoryLinkIds.has(link.id)) };
+  const owned = new Set([...classification.parentIds, ...classification.connectorIds]);
+  const accessorySource = { ...project, components: project.components.map(node => ({ ...node,
+    additionalComponents: node.additionalComponents?.filter(part => !classification.connectorIds.has(node.id) || !isFactoryConnectorLock(node, part.type)) })) };
+  const accessoryGroups = [
+    ...buildCables(accessorySource, node => owned.has(node.id)).map(({ designator, additionalComponents }) => ({ designator, additionalComponents })),
+    ...buildConnectors(accessorySource, node => owned.has(node.id)).map(({ designator, additionalComponents }) => ({ designator,
+      additionalComponents: additionalComponents.map(part => ({ ...part, placement: part.notes })) })),
+  ].filter(group => group.additionalComponents.length);
+  const purchasedAssemblies = buildPurchasedAssemblyReport(project, classification);
+  const schematic = addPurchasedAssemblyCallouts(buildHarnessSchematicScene(manufacturing), purchasedAssemblies, accessoryGroups);
+  const manufacturingDiagram = prepareHarnessDiagramSvg(manufacturing, diagramSvg);
   return {
+    ...(classification.assemblies.length ? { purchasedAssemblies, assemblyAccessories: accessoryGroups } : {}),
     project: {
       title: project.title,
       revision: project.revision,
@@ -898,13 +920,13 @@ export function buildHarnessReportModel(
       notes: project.notes ?? "",
       schemaVersion: project.schemaVersion,
     },
-    diagramSvg: prepareHarnessDiagramSvg(project, diagramSvg),
-    schematic: buildHarnessSchematicScene(project),
-    connectionMapping: buildConnectionMappingRows(project),
-    connectors: buildConnectors(project),
-    cables: buildCables(project),
-    twistedPairs: buildTwistedPairs(project),
-    terminations: buildTerminations(project),
+    diagramSvg: addPurchasedAssemblyDiagramSvg(manufacturingDiagram, schematic),
+    schematic,
+    connectionMapping: buildConnectionMappingRows(manufacturing),
+    connectors: buildConnectors(instructions, node => !classification.connectorIds.has(node.id)),
+    cables: buildCables(manufacturing),
+    twistedPairs: buildTwistedPairs(manufacturing),
+    terminations: buildTerminations(instructions),
     bomRows: buildBomRows(project),
     harnessImages: buildHarnessImages(project),
   };
@@ -1277,7 +1299,7 @@ export function formatReportDesignators(designators: readonly string[]) {
 }
 
 function cableAdditionalComponentsSection(
-  cable: ReportCable,
+  cable: Pick<ReportCable, "designator" | "additionalComponents">,
 ) {
   if (!cable.additionalComponents.length) return "";
   const columns: Array<TableColumn<ReportCableAdditionalComponent>> = [
@@ -1431,7 +1453,7 @@ export function renderSchematicReportSection(scene: HarnessSchematicScene) {
   ];
   return `<section class="report-section" id="harness-schematic"><h2>Harness Schematic</h2>
 <p>${escapeHtml(SCHEMATIC_LOCATION_NOTE)}</p>
-${scene.graph.connectors.length || scene.graph.groups.length ? `<input type="checkbox" id="schematic-full-size" class="schematic-size-toggle"><label for="schematic-full-size">Full-size drawing (scroll to inspect)</label><div class="diagram schematic-report-diagram">${renderSchematicSvg(scene)}</div>` : '<p class="empty">No harness components are defined.</p>'}
+${scene.entities.length ? `<input type="checkbox" id="schematic-full-size" class="schematic-size-toggle"><label for="schematic-full-size">Full-size drawing (scroll to inspect)</label><div class="diagram schematic-report-diagram">${renderSchematicSvg(scene)}</div>` : '<p class="empty">No harness components are defined.</p>'}
 ${scene.annotations.length ? `<h3>Assembly Components</h3>${renderTable(scene.annotations, columns, "")}` : ""}
 ${scene.annotations.some(row => !row.anchorPoint) ? `<h3>Unplaced Components</h3><ul>${scene.annotations.filter(row => !row.anchorPoint).map(row => `<li>${escapeHtml(`${row.label} · ${row.target} · ${row.status}`)}</li>`).join("")}</ul>` : ""}
 ${scene.diagnostics.length ? `<h3>Schematic Diagnostics</h3><ul>${scene.diagnostics.map(message => `<li>${escapeHtml(message)}</li>`).join("")}</ul>` : ""}
@@ -1775,6 +1797,7 @@ ${connectionMappingSection}
         `${cableConductorsSection(cable)}${cableApprovedAlternativesSection(cable)}${cableAdditionalComponentsSection(cable)}`,
     )
     .join("")}</section>
+${model.purchasedAssemblies?.length ? `<section class="report-section" id="purchased-assemblies"><h2>Purchased Cable Assemblies</h2>${renderTable(model.purchasedAssemblies, PURCHASED_ASSEMBLY_COLUMNS, "")}${(model.assemblyAccessories ?? []).map(cableAdditionalComponentsSection).join("")}</section>` : ""}
 <section class="report-section" id="twisted-pairs"><h2>Twisted Pairs</h2>${renderTable(model.twistedPairs, twistedPairColumns, "No twisted-pair relationships are defined.")}</section>
 <section class="report-section" id="terminations"><h2>Terminations</h2>${renderTable(model.terminations, terminationColumns, "No explicit termination metadata is assigned.")}</section>
 <section class="report-section" id="bom"><h2>Bill of Materials</h2>${renderTable(sortBomRows(model.bomRows), bomColumns, "No BOM items are defined.")}</section>

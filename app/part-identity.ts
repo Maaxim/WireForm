@@ -16,6 +16,7 @@ import { validateWireSize } from "./wire-size.ts";
 import { parseLengthMeters } from "./length.ts";
 import { validateWireColors } from "./wire-colors.ts";
 import { resolveConnectorEndpoint } from "./connection-topology.ts";
+import { resolvePurchasedAssemblies } from "./purchased-assemblies.ts";
 
 export type IdentityComponentType = "connector" | "wire" | "cable" | "bundle";
 export function supportsPartIdentity(kind: HarnessComponent["kind"]): kind is IdentityComponentType {
@@ -35,6 +36,7 @@ export const PART_IDENTITY_FIELDS = {
   manufacturer: "identity", mpn: "identity", supplier: "identity", spn: "identity", notes: "identity",
   photo: "identity", additionalComponents: "children", approvedAlternatives: "children",
   shieldTerminations: "shields",
+  procurementType: "instance", purchasedAssembly: "instance",
 } as const satisfies Record<keyof HarnessComponent, "instance" | "identity" | "members" | "children" | "shields">;
 type IdentityKey = { [K in keyof typeof PART_IDENTITY_FIELDS]: typeof PART_IDENTITY_FIELDS[K] extends "instance" ? never : K }[keyof typeof PART_IDENTITY_FIELDS];
 export type PartConfiguration = Pick<HarnessComponent, IdentityKey>;
@@ -297,6 +299,8 @@ export function previewPartIdentity(project: HarnessProject, source: PartIdentit
     result.errors.push(...preview.errors.slice(errorsBefore));
   }
   const uuidIssues = validateProjectConductorUuids(staged);
+  const assemblyErrors = resolvePurchasedAssemblies(staged).errors;
+  preview.globalErrors.push(...assemblyErrors); preview.errors.push(...assemblyErrors);
   for (const result of preview.targets) {
     const component = staged.components.find(node => node.id === result.targetId);
     if (!component || component.kind !== source.componentType || component.id === source.sourceId) continue;

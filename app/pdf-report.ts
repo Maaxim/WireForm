@@ -27,6 +27,7 @@ import {
   type ReportTwistedPair,
 } from "./html-report.ts";
 import type { ReportConnectionMappingRow } from "./connection-mapping.ts";
+import { PURCHASED_ASSEMBLY_COLUMNS } from "./purchased-assembly-report.ts";
 import { renderSchematicSvg, SCHEMATIC_LOCATION_NOTE, type HarnessSchematicScene, type PlacedSchematicAnnotation } from "./schematic-scene.ts";
 import type { Bounds } from "./workspace-bounds.ts";
 import { shouldIncludeHarnessSchematic, type ReportExportOptions } from "./report-export-options.ts";
@@ -1068,7 +1069,7 @@ function schematicContent(scene: HarnessSchematicScene, includeGraphic: boolean,
   const layout = choosePdfDiagramLayout(overview, context);
   content.push({ ...heading("Harness Schematic", "before"), pageOrientation: layout.pageOrientation });
   content.push({ text: SCHEMATIC_LOCATION_NOTE, style: "smallText", margin: [0, 0, 0, 8] });
-  if (!scene.graph.connectors.length && !scene.graph.groups.length) content.push({ text: "No harness components are defined.", style: "empty" });
+  if (!scene.entities.length) content.push({ text: "No harness components are defined.", style: "empty" });
   else if (includeGraphic) {
     content.push({ svg: overview, fit: [layout.fit[0], Math.max(1, layout.fit[1] - 44)], alignment: "center" });
     const details = schematicPdfDetailViews(scene, context);
@@ -1174,6 +1175,14 @@ export function buildHarnessPdfDocument(
   content.push(heading("Wires / Cables / Bundles", "before"));
   content.push(table(model.cables, CABLE_COLUMNS, "No cables or wires are defined.", landscape));
   for (const cable of model.cables) content.push(...cableDetails(cable, landscape));
+  if (model.purchasedAssemblies?.length) {
+    content.push(heading("Purchased Cable Assemblies", "before"));
+    content.push(table(model.purchasedAssemblies, PURCHASED_ASSEMBLY_COLUMNS, "", landscape));
+    for (const group of model.assemblyAccessories ?? []) {
+      content.push(subsection(`${group.designator} Additional Components`));
+      content.push(table(group.additionalComponents, CABLE_COMPONENT_COLUMNS, "", landscape));
+    }
+  }
 
   if (model.twistedPairs.length) {
     content.push(heading("Twisted Pairs", "before"));

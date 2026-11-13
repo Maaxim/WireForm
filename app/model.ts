@@ -111,6 +111,14 @@ export interface ApprovedPartAlternative {
 // Kept as an alias for callers that describe connector-specific WireViz data.
 export type ConnectorAdditionalComponent = AdditionalComponent;
 
+export interface PurchasedCableAssembly {
+  manufacturer: string;
+  mpn: string;
+  description?: string;
+  includedConnectorIds: string[];
+  approvedAlternatives?: ApprovedPartAlternative[];
+}
+
 export interface HarnessComponent {
   id: string;
   kind: ComponentKind;
@@ -130,6 +138,8 @@ export interface HarnessComponent {
   gauge: string;
   /** Radial conductor insulation in mm, never the outer jacket/covering. */
   insulationThicknessMm?: number;
+  procurementType?: "components" | "purchasedAssembly";
+  purchasedAssembly?: PurchasedCableAssembly;
   length: string;
   shield: boolean;
   shieldColor?: string;
@@ -809,6 +819,20 @@ function normalizeComponent(
   const insulationThicknessMm = CABLE_KINDS.includes(kind)
     ? readOptionalNonNegativeNumber(source.insulationThicknessMm, `${source.designator ?? id} Insulation Thickness`)
     : undefined;
+  const assembly = recordValue(source.purchasedAssembly);
+  if (source.purchasedAssembly !== undefined && (!assembly || !Array.isArray(assembly.includedConnectorIds) || assembly.includedConnectorIds.some(value => typeof value !== "string"))) {
+    throw new Error(`${id}: Purchased Cable Assembly metadata must contain a list of connector IDs.`);
+  }
+  if (source.procurementType !== undefined && source.procurementType !== "components" && source.procurementType !== "purchasedAssembly") {
+    throw new Error(`${id}: Invalid procurement type.`);
+  }
+  const purchasedAssembly = assembly ? {
+    manufacturer: textValue(assembly.manufacturer, "", 500),
+    mpn: textValue(assembly.mpn, "", 500),
+    description: textValue(assembly.description, "", 4_000),
+    includedConnectorIds: stringList(assembly.includedConnectorIds),
+    approvedAlternatives: normalizeApprovedPartAlternatives(assembly.approvedAlternatives),
+  } : undefined;
   const rawConductorIds = stringList(source.conductorIds).slice(0, wireCount);
   const rawConductorUuids = recordValue(source.conductorUuids);
   const conductorIds: string[] = [];
@@ -874,6 +898,8 @@ function normalizeComponent(
       .map((color) => color.toUpperCase()),
     gauge: textValue(source.gauge, base.gauge, 160),
     ...(insulationThicknessMm !== undefined ? { insulationThicknessMm } : {}),
+    ...(source.procurementType ? { procurementType: source.procurementType as HarnessComponent["procurementType"] } : {}),
+    ...(purchasedAssembly ? { purchasedAssembly } : {}),
     length: textValue(source.length, base.length, 160),
     shield: Boolean(source.shield),
     ...(shieldColor ? { shieldColor } : {}),
@@ -964,10 +990,21 @@ export function normalizeProject(value: unknown): ParsedProjectFile {
     components.map((component) => [component.id, component]),
   );
   const usedLinkIds = new Set<string>();
+  // Preserve invalid assembly-related references for explicit validation/repair.
+  // Silently dropping them could make an incomplete purchased assembly look valid.
+  const assemblyNodeIds = new Set(components.filter(node => node.procurementType === "purchasedAssembly")
+    .flatMap(node => [node.id, ...(node.purchasedAssembly?.includedConnectorIds ?? [])]));
+  const assemblyPort = (value: unknown): PortRef | undefined => {
+    const port = recordValue(value);
+    if (typeof port?.nodeId !== "string" || typeof port.portId !== "string" || (port.side !== "left" && port.side !== "right")) return undefined;
+    return { nodeId: port.nodeId.slice(0, 240), portId: port.portId.slice(0, 120), side: port.side };
+  };
   const links = rawProject.links.flatMap((value, index) => {
     const source = recordValue(value);
-    const from = normalizePort(source?.from, nodes);
-    const to = normalizePort(source?.to, nodes);
+    const assemblyRelated = [source?.from, source?.to].some(value => assemblyNodeIds.has(String(recordValue(value)?.nodeId ?? "")));
+    const from = normalizePort(source?.from, nodes) ?? (assemblyRelated ? assemblyPort(source?.from) : undefined);
+    const to = normalizePort(source?.to, nodes) ?? (assemblyRelated ? assemblyPort(source?.to) : undefined);
+    if (assemblyRelated && (!from || !to)) throw new Error(`Purchased Cable Assembly connection ${source?.id ?? index + 1} contains malformed endpoints.`);
     if (!from || !to) return [];
     let id = textValue(source?.id, `link-${index + 1}`, 240);
     if (!id || usedLinkIds.has(id)) id = createId("link");

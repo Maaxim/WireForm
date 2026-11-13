@@ -124,7 +124,9 @@ test("shared worker pipeline applies shield routing before UI, HTML, and PDF con
   );
   assert.match(studio, /buildWireVizShieldConnections\(project, cable\)/);
   assert.match(studio, /prepareHarnessDiagramSvg\(project, previewSvg\)/);
-  assert.match(html, /diagramSvg: prepareHarnessDiagramSvg\(project, diagramSvg\)/);
+  assert.match(html, /const manufacturing = manufacturingProject\(project, classification\)/);
+  assert.match(html, /const manufacturingDiagram = prepareHarnessDiagramSvg\(manufacturing, diagramSvg\)/);
+  assert.match(html, /diagramSvg: addPurchasedAssemblyDiagramSvg\(manufacturingDiagram, schematic\)/);
   assert.match(pdf, /svg: model\.diagramSvg/);
   assert.doesNotMatch(html, /applyShieldDiagramRouting/);
   assert.doesNotMatch(pdf, /applyShieldDiagramRouting/);

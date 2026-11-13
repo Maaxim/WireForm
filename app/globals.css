@@ -3317,3 +3317,7 @@ select:focus-visible {
 .identity-target-table .identity-target-details td { max-width: none; white-space: normal; background: var(--canvas); }
 .identity-target-table .identity-target-details .identity-change-values { white-space: pre-wrap; }
 @media (max-width: 640px) { .identity-change-values { grid-template-columns: 1fr; } }
+.assembly-connector-option { margin: 8px 0; overflow-wrap: anywhere; }
+.assembly-connector-option label, label.assembly-connector-option { display: flex; align-items: flex-start; gap: 8px; }
+.assembly-connector-option input[type="checkbox"] { width: auto; flex: 0 0 auto; margin-top: 3px; }
+.assembly-errors { color: var(--danger, #b93838); padding-left: 18px; font-size: 12px; }

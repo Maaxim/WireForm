@@ -24,6 +24,7 @@ import {
   findConnectorShieldTermination,
 } from "./connector-shields.ts";
 import { getEffectiveBundleConductorLength } from "./bundle-conductors.ts";
+import { requireValidPurchasedAssemblies, isFactoryConnectorLock } from "./purchased-assemblies.ts";
 
 export interface BomRow {
   category: string;
@@ -378,15 +379,23 @@ export function sortBomRows(rows: BomRow[]) {
   });
 }
 
-export function buildBomRows(project: HarnessProject) {
+function buildProcurementRows(project: HarnessProject, omittedSubgraphOnly = false) {
+  const assembly = requireValidPurchasedAssemblies(project);
   const contributions: BomContribution[] = [];
   for (const component of project.components) {
-    contributions.push(
+    if (omittedSubgraphOnly && !assembly.parentIds.has(component.id) && !assembly.connectorIds.has(component.id)) continue;
+    if (assembly.parentIds.has(component.id)) {
+      const data = component.purchasedAssembly!;
+      contributions.push({ category: "Purchased Cable Assembly", manufacturer: clean(data.manufacturer), mpn: clean(data.mpn),
+        description: clean(data.description), identityDescription: clean(data.description), quantity: 1, unit: "pcs",
+        designators: [component.designator], notes: "", approvedAlternatives: data.approvedAlternatives?.map(({ manufacturer, mpn, note }) => ({ manufacturer, mpn, note })) });
+    } else if (!assembly.connectorIds.has(component.id)) contributions.push(
       ...(CABLE_KINDS.includes(component.kind)
         ? cableContributions(component)
         : [baseComponentContribution(component)]),
     );
     for (const additional of component.additionalComponents ?? []) {
+      if (assembly.connectorIds.has(component.id) && isFactoryConnectorLock(component, additional.type)) continue;
       const contribution = additionalContribution(
         project,
         component,
@@ -397,6 +406,8 @@ export function buildBomRows(project: HarnessProject) {
   }
 
   for (const link of project.links) {
+    if (assembly.factoryLinkIds.has(link.id)) continue;
+    if (omittedSubgraphOnly && ![link.from, link.to].some(port => assembly.parentIds.has(port.nodeId))) continue;
     if (!isPhysicalTerminationLink(project, link)) continue;
     const reference = terminationReference(project, link);
     const designators = reference ? [reference] : [];
@@ -449,6 +460,20 @@ export function buildBomRows(project: HarnessProject) {
   }
 
   return sortBomRows(aggregateContributions(contributions));
+}
+
+export function buildBomRows(project: HarnessProject) {
+  return buildProcurementRows(project);
+}
+
+/** Standard WireViz additional_bom_items for the removed manufacturing subgraph.
+ * Uses the same contributions/quantities as the native BOM, not a second policy. */
+export function buildPurchasedAssemblyBomItems(project: HarnessProject) {
+  if (!project.components.some(component => component.procurementType === "purchasedAssembly")) return [];
+  return buildProcurementRows(project, true).map(row => ({
+    description: row.description || row.category, qty: row.quantity, unit: row.unit,
+    manufacturer: row.manufacturer, mpn: row.mpn, designators: row.designators,
+  }));
 }
 
 export function formatBomQuantity(quantity: number) {

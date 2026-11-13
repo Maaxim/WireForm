@@ -85,7 +85,10 @@ try {
   await command("Emulation.setDeviceMetricsOverride", { width: 1700, height: 1050, deviceScaleFactor: 1, mobile: false });
   await command("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: output });
   await saved(); await evaluate("window.confirm=()=>true");
-  if (process.argv.includes("--topology-notes")) {
+  if (process.argv.includes("--purchased-assemblies")) {
+    const { runPurchasedAssemblyChecks } = await import("./browser-purchased-assemblies-smoke.mjs");
+    await runPurchasedAssemblyChecks({ command, evaluate, click, load, saved, readProject, waitFor, setValue, flush, output, exceptions });
+  } else if (process.argv.includes("--topology-notes")) {
     const { runTopologyNoteChecks } = await import("./browser-topology-notes-smoke.mjs");
     await runTopologyNoteChecks({ command, evaluate, click, load, saved, readProject, waitFor, setValue, key, flush, output, exceptions });
   } else if (process.argv.includes("--onshape-lengths")) {
