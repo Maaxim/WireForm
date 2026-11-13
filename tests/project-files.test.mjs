@@ -259,6 +259,24 @@ test("conductor insulation remains absent from reports, BOM and standard WireViz
   assert.deepEqual(output(), before);
 });
 
+test("topology sticky notes are native-only and never enter report models, drawings or manufacturing exports", () => {
+  const project = harness(), wireviz = wirevizBuilder(); project.notes = "Existing Harness Notes stay in reports";
+  const output = () => {
+    const data = report.buildHarnessReportModel(project, SVG);
+    return { model: JSON.stringify(data), html: report.renderHarnessReportHtml(data, { includeHarnessSchematic: true }),
+      pdf: JSON.stringify(pdf.buildHarnessPdfDocument(data, { includeHarnessSchematic: true })),
+      bom: bom.serializeBomCsv(bom.buildBomRows(project)), onshape: onshape.serializeOnshapeCableWireCsv(onshape.buildOnshapeCableWireExport(project).rows),
+      yaml: YAML.stringify(wireviz(project)) };
+  };
+  const before = output();
+  project.topologyNotes = ["yellow", "blue", "green", "pink"].map((color, index) => ({ id: `topology-note-${index}`, text: `PRIVATE-TOPOLOGY-ANNOTATION-${color}`, x: index * 200, y: -100, fontSize: 14, color }));
+  const after = output(); assert.deepEqual(after, before);
+  assert.match(after.html, /Existing Harness Notes stay in reports/); assert.match(after.pdf, /Existing Harness Notes stay in reports/);
+  const native = model.serializeProjectFile(project);
+  for (const note of project.topologyNotes) { assert.ok(native.includes(note.text)); for (const value of Object.values(after)) assert.ok(!value.includes(note.text)); }
+  assert.deepEqual(model.parseProjectFile(native).project.topologyNotes, project.topologyNotes);
+});
+
 test("schematic geometry affects its report drawing but never BOM, Onshape or WireViz", () => {
   const project = harness(), wireviz = wirevizBuilder();
   const output = () => {

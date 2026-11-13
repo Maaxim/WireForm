@@ -1,6 +1,8 @@
 import { normalizeProjectAttachments } from "./project-files.ts";
 import { readOptionalNonNegativeNumber } from "./numeric-property.ts";
 import { normalizeSchematicLayout, type HarnessSchematicLayout } from "./schematic-layout.ts";
+import { normalizeTopologyNotes, validateTopologyNotes, type TopologyStickyNote } from "./topology-notes.ts";
+export type { TopologyStickyNote } from "./topology-notes.ts";
 
 export const PROJECT_SCHEMA_VERSION = 5 as const;
 export const PROJECT_FILE_FORMAT = "wireform-project";
@@ -180,6 +182,8 @@ export interface HarnessProject {
   notes: string;
   harnessImages: HarnessImage[];
   attachments?: ProjectAttachment[];
+  /** Editor-only visual annotations, excluded from manufacturing/report models. */
+  topologyNotes?: TopologyStickyNote[];
   /** Presentation geometry only; electrical connectivity stays in components/links. */
   schematicLayout?: HarnessSchematicLayout;
   components: HarnessComponent[];
@@ -378,6 +382,10 @@ export function repairProjectConductorUuids(project: HarnessProject) {
 
 export function createAdditionalComponentId() {
   return createId("additional");
+}
+
+export function createTopologyNoteId() {
+  return createId("topology-note");
 }
 
 export function createApprovedPartAlternativeId() {
@@ -1018,6 +1026,7 @@ export function normalizeProject(value: unknown): ParsedProjectFile {
   });
 
   const schematicLayout = normalizeSchematicLayout(rawProject.schematicLayout);
+  const topologyNotes = normalizeTopologyNotes(rawProject.topologyNotes, () => createId("topology-note"));
   const project: HarnessProject = {
     schemaVersion: PROJECT_SCHEMA_VERSION,
     projectId: textValue(rawProject.projectId, createId("project"), 240),
@@ -1027,6 +1036,7 @@ export function normalizeProject(value: unknown): ParsedProjectFile {
     notes: textValue(rawProject.notes, "", MAX_TEXT),
     harnessImages: normalizeHarnessImages(rawProject.harnessImages),
     ...(schematicLayout ? { schematicLayout } : {}),
+    ...(topologyNotes !== undefined ? { topologyNotes } : {}),
     ...(rawProject.attachments !== undefined
       ? { attachments: normalizeProjectAttachments(rawProject.attachments) }
       : {}),
@@ -1058,6 +1068,7 @@ export function parseProjectFile(text: string): ParsedProjectFile {
 }
 
 export function serializeProjectFile(project: HarnessProject) {
+  validateTopologyNotes(project.topologyNotes);
   for (const component of project.components) {
     if (CABLE_KINDS.includes(component.kind)) readOptionalNonNegativeNumber(component.insulationThicknessMm, `${component.designator} Insulation Thickness`);
   }

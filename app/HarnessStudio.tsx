@@ -46,6 +46,7 @@ import {
   Save,
   Settings2,
   Shield,
+  StickyNote,
   Trash2,
   Undo2,
   Upload,
@@ -55,6 +56,8 @@ import {
 } from "lucide-react";
 import YAML from "yaml";
 import { ProjectFilesDialog } from "./ProjectFilesDialog";
+import { TopologyNotesLayer, type TopologyNotesHandle } from "./TopologyNotesLayer";
+import { TOPOLOGY_NOTE_LIMIT, validateTopologyNotes, type TopologyStickyNote } from "./topology-notes";
 import { OnshapeLengthsDialog } from "./OnshapeLengthsDialog";
 import { MAX_ONSHAPE_LENGTH_FILE_BYTES, parseOnshapeLengthFile, type OnshapeLengthFile } from "./onshape-length-file";
 import { applyOnshapeLengths } from "./onshape-length-import";
@@ -924,6 +927,7 @@ export function HarnessStudio() {
   const [schematicView, setSchematicView] = useState(false);
   const [showGrid, setShowGrid] = useState(true);
   const [snapToGridEnabled, setSnapToGridEnabled] = useState(true);
+  const [topologyNoteRects, setTopologyNoteRects] = useState<LayoutRect[]>([]);
   const [activeOutput, setActiveOutput] = useState<"preview" | "yaml">(
     "preview",
   );
@@ -1002,6 +1006,7 @@ export function HarnessStudio() {
   const pasteSequenceRef = useRef(0);
   const dragDidMoveRef = useRef(false);
   const canvasScrollRef = useRef<HTMLDivElement | null>(null);
+  const topologyNotesRef = useRef<TopologyNotesHandle>(null);
   const canvasZoomAnchorRef = useRef<ViewportZoomAnchor | null>(null);
   const connectionTooltipRef = useRef<HTMLDivElement | null>(null);
   const connectionTooltipPositionRef = useRef({ x: 0, y: 0 });
@@ -1086,6 +1091,9 @@ export function HarnessStudio() {
       ),
     [project.components],
   );
+  // Annotation-only edits/undo leave the rendering payload identical. Do not re-run Graphviz.
+  const previewRenderInput = useMemo(() => JSON.stringify({ document: wirevizDocument, images: previewImages, connectorShieldRoutes, shieldStyles }),
+    [wirevizDocument, previewImages, connectorShieldRoutes, shieldStyles]);
   const harnessImageStorageBytes = useMemo(
     () =>
       project.harnessImages.reduce(
@@ -1095,8 +1103,8 @@ export function HarnessStudio() {
     [project.harnessImages],
   );
   const layoutRects = useMemo(
-    () => project.components.map(componentLayoutRect),
-    [project.components],
+    () => [...project.components.map(componentLayoutRect), ...topologyNoteRects],
+    [project.components, topologyNoteRects],
   );
   const contentBounds = useMemo(() => getContentBounds(layoutRects), [layoutRects]);
   const calculatedWorkspaceBounds = useMemo(
@@ -1243,6 +1251,13 @@ export function HarnessStudio() {
     },
     [commitProject, project],
   );
+  const updateTopologyNotes = (notes: TopologyStickyNote[], message: string) => {
+    validateTopologyNotes(notes);
+    if (JSON.stringify(notes) === JSON.stringify(project.topologyNotes ?? [])) return;
+    const next = { ...project };
+    if (notes.length) next.topologyNotes = notes; else delete next.topologyNotes;
+    commitProject(next, message);
+  };
 
   const copyPartIdentity = useCallback((componentId: string) => {
     const snapshot = extractPartIdentity(project, componentId);
@@ -1427,6 +1442,7 @@ export function HarnessStudio() {
       setSelectedIds(firstId ? [firstId] : []);
       setHarnessView("notes");
       setProjectFilesOpen(false);
+      setTopologyNoteRects([]);
       setOnshapeLengthImport(null);
       setPropertyEditorOpen(false);
       setIdentityClipboard(null);
@@ -1685,14 +1701,11 @@ export function HarnessStudio() {
         type: "render",
         requestId,
         assetBase: new URL(".", document.baseURI).href,
-        document: wirevizDocument,
-        images: previewImages,
-        connectorShieldRoutes,
-        shieldStyles,
+        ...JSON.parse(previewRenderInput),
       });
     }, 500);
     return () => window.clearTimeout(timer);
-  }, [connectorShieldRoutes, previewImages, shieldStyles, wirevizDocument]);
+  }, [previewRenderInput]);
 
   const updateSelected = (
     patch: Partial<HarnessComponent>,
@@ -2316,6 +2329,7 @@ export function HarnessStudio() {
     const target = event.target as Element;
     if (
       target.closest(".harness-node") ||
+      target.closest(".topology-sticky-note") ||
       target.closest(".connection-line")
     ) {
       return;
@@ -3336,6 +3350,13 @@ export function HarnessStudio() {
               </span>
             </div>
             <div className="canvas-actions">
+              <button type="button" className="canvas-toggle" aria-label="Add topology sticky note" disabled={(project.topologyNotes?.length ?? 0) >= TOPOLOGY_NOTE_LIMIT}
+                onClick={() => {
+                  const viewport = canvasScrollRef.current; if (!viewport) return;
+                  const center = viewportZoomAnchor({ x: viewport.clientWidth / 2, y: viewport.clientHeight / 2 }, { x: viewport.scrollLeft, y: viewport.scrollTop }, zoom,
+                    { x: workspaceBounds.minX, y: workspaceBounds.minY }).worldPoint;
+                  topologyNotesRef.current?.add(center);
+                }}><StickyNote size={14} />Add Note</button>
               {pendingPort && (
                 <button
                   className="connection-mode"
@@ -3837,6 +3858,17 @@ export function HarnessStudio() {
                     </article>
                   );
                 })}
+
+                <TopologyNotesLayer key={project.projectId} ref={topologyNotesRef} notes={project.topologyNotes ?? []} worldBounds={workspaceBounds}
+                  gridStep={activeGridStep} snap={snapToGridEnabled} onChange={updateTopologyNotes}
+                  onSelect={() => { selectOnly(null); setPendingPort(null); }} onBoundsChange={setTopologyNoteRects}
+                  onDragStateChange={active => setDragWorkspaceBounds(active ? calculatedWorkspaceBounds : null)}
+                  screenToWorld={point => {
+                    const viewport = canvasScrollRef.current!, bounds = viewport.getBoundingClientRect(), view = previousCanvasViewRef.current!;
+                    return screenToWorld({ x: point.x - bounds.left - viewport.clientLeft, y: point.y - bounds.top - viewport.clientTop }, {
+                      zoom: view.zoom, worldOrigin: { x: view.bounds.minX, y: view.bounds.minY }, screenOrigin: { x: -viewport.scrollLeft, y: -viewport.scrollTop },
+                    });
+                  }} />
 
                 {marquee && (
                   <div

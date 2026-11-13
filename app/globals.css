@@ -517,6 +517,23 @@ select:focus-visible {
 }
 
 .canvas-section[hidden], .palette-panel[hidden], .inspector-panel[hidden] { display: none; }
+.topology-notes-layer { position: absolute; inset: 0; pointer-events: none; }
+.topology-sticky-note { position: absolute; width: max-content; min-width: var(--note-min-width); max-width: var(--note-max-width); color: #263238; border: 1px solid #77694440; border-radius: 4px; box-shadow: 2px 4px 9px #17252c24; pointer-events: auto; z-index: 8; line-height: 1.4; }
+.topology-sticky-note.selected { outline: 2px solid var(--teal); outline-offset: 2px; z-index: 12; }
+.topology-note-handle { height: 26px; display: flex; align-items: center; gap: 5px; padding: 3px 9px; border-bottom: 1px solid #26323820; font-size: 10px; cursor: grab; touch-action: none; user-select: none; }
+.topology-sticky-note.dragging .topology-note-handle { cursor: grabbing; }
+.topology-note-handle[aria-disabled="true"] { cursor: default; }
+.topology-note-content { position: relative; min-width: 0; }
+.topology-note-text, .topology-note-editor { padding: 10px 12px 12px; font: inherit; color: inherit; white-space: pre-wrap; overflow-wrap: anywhere; word-break: normal; tab-size: 4; }
+.topology-note-text::after { content: "\200b"; }
+.topology-note-placeholder { opacity: .6; }
+.topology-note-editor { position: absolute; inset: 0; width: 100%; height: 100%; display: block; margin: 0; border: 0; border-radius: 0; background: transparent; resize: none; overflow: hidden; outline: none; }
+.topology-note-tools { position: absolute; bottom: calc(100% + 7px); left: 0; width: max-content; display: flex; align-items: center; gap: 4px; padding: 5px; border: 1px solid var(--line); border-radius: 5px; background: var(--panel); box-shadow: var(--shadow); color: var(--ink); font-size: 11px; line-height: 1.2; white-space: nowrap; }
+.topology-note-tools button, .topology-note-edit-actions button { display: inline-flex; align-items: center; justify-content: center; min-height: 25px; min-width: 25px; padding: 3px 5px; border: 1px solid #60747b60; border-radius: 3px; background: #ffffffaa; color: #263238; cursor: pointer; font-size: 11px; line-height: 1.2; }
+.topology-note-tools button:disabled { opacity: .4; cursor: default; }
+.topology-note-tools .topology-note-color { width: 20px; height: 20px; min-width: 20px; min-height: 20px; padding: 0; border-radius: 50%; }
+.topology-note-color[aria-pressed="true"] { outline: 2px solid var(--teal); outline-offset: 1px; }
+.topology-note-edit-actions { display: flex; flex-wrap: wrap; gap: 5px; padding: 0 10px 9px; }
 .harness-view-tabs { display: flex; gap: 4px; flex-wrap: wrap; }
 .harness-view-tabs button { padding: 6px 8px; background: transparent; color: var(--muted); border: 1px solid transparent; border-radius: 4px; font-size: 11px; cursor: pointer; }
 .harness-view-tabs button[aria-pressed="true"] { color: var(--teal); background: var(--teal-soft); border-color: var(--line); font-weight: 700; }
