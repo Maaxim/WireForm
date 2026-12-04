@@ -73,9 +73,11 @@ import { projectAttachmentLimitWarnings } from "./project-files";
 import {
   bomFilenameForTitle,
   buildBomRows,
+  buildReportBom,
   buildPurchasedAssemblyBomItems,
   serializeBomCsv,
 } from "./bom";
+import { reportDiagramAccessoryItems } from "./report-additional-components";
 import {
   ONSHAPE_CSV_COLUMNS,
   buildOnshapeCableWireExport,
@@ -2470,7 +2472,7 @@ export function HarnessStudio() {
     );
   };
 
-  const requestReportDiagram = () => {
+  const requestReportDiagram = (bom: ReturnType<typeof buildReportBom>) => {
     const manufacturing = manufacturingProject(project);
     const worker = workerRef.current;
     if (!worker) {
@@ -2478,6 +2480,11 @@ export function HarnessStudio() {
         new Error("The local WireViz renderer is not available yet."),
       );
     }
+    const manufacturingDocument = buildManufacturingWireVizDocument(project);
+    const additionalComponentItemNumbers = reportDiagramAccessoryItems(
+      { ...manufacturingDocument.connectors, ...manufacturingDocument.cables },
+      bom,
+    );
     reportRequestRef.current += 1;
     const requestId = `report-${reportRequestRef.current.toString()}`;
     return new Promise<string>((resolve, reject) => {
@@ -2494,7 +2501,8 @@ export function HarnessStudio() {
         type: "render",
         requestId,
         assetBase: new URL(".", document.baseURI).href,
-        document: buildManufacturingWireVizDocument(project),
+        document: manufacturingDocument,
+        additionalComponentItemNumbers,
         images: previewImages.filter(image => manufacturing.components.some(node => node.designator === image.designator)),
         connectorShieldRoutes: buildConnectorShieldDiagramRoutes(manufacturing),
         shieldStyles: buildShieldDiagramStyles(manufacturing),
@@ -2510,8 +2518,9 @@ export function HarnessStudio() {
     setReportExporting(true);
     setNotice("Rendering the self-contained HTML harness report…");
     try {
-      const diagramSvg = await requestReportDiagram();
-      const report = buildHarnessReportModel(project, diagramSvg);
+      const bom = buildReportBom(project);
+      const diagramSvg = await requestReportDiagram(bom);
+      const report = buildHarnessReportModel(project, diagramSvg, bom);
       downloadText(
         renderHarnessReportHtml(report, reportExportOptions),
         htmlReportFilenameForTitle(project.title),
@@ -2537,8 +2546,9 @@ export function HarnessStudio() {
     setPdfExporting(true);
     setNotice("Rendering the native PDF harness report…");
     try {
-      const diagramSvg = await requestReportDiagram();
-      const report = buildHarnessReportModel(project, diagramSvg);
+      const bom = buildReportBom(project);
+      const diagramSvg = await requestReportDiagram(bom);
+      const report = buildHarnessReportModel(project, diagramSvg, bom);
       const { downloadHarnessPdf, pdfReportFilenameForTitle } = await import(
         "./pdf-report"
       );

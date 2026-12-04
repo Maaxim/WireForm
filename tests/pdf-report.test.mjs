@@ -593,13 +593,14 @@ test("PDF groups accessories per cable and retains report-only BOM ranges", () =
   assert.ok(!subsectionHeadings.includes("Cable Additional Components"));
   const accessoryTables = findNodes(definition.content, (node) => {
     const headings = node.table?.body?.[0]?.map((cell) => cell.text) ?? [];
-    return headings.includes("Type") && headings.includes("Placement") && headings.includes("Qty");
+    return headings.includes("Component") && headings.includes("Placement");
   });
   assert.equal(accessoryTables.length, 2);
-  assert.match(allText(accessoryTables[0]), /Wire label/);
-  assert.match(allText(accessoryTables[0]), /1/);
+  const labelItem = nativeBom.findIndex((row) => row.category === "Wire label") + 1;
+  const shrinkItem = nativeBom.findIndex((row) => row.category === "Heat shrink") + 1;
+  assert.match(allText(accessoryTables[0]), new RegExp(`Wire label, Item #${labelItem}, 1 pcs`));
   assert.match(allText(accessoryTables[0]), /Near connector/);
-  assert.match(allText(accessoryTables[1]), /Heat shrink/);
+  assert.match(allText(accessoryTables[1]), new RegExp(`Heat shrink, Item #${shrinkItem}, 2 pcs`));
   assert.match(allText(accessoryTables[1]), /Both ends/);
   const bomTable = findNodes(definition.content, (node) =>
     node.table?.body?.[0]?.some((cell) => cell.text === "Designators"),

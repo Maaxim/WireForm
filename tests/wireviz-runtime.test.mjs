@@ -6,6 +6,7 @@ import { instance } from "@viz-js/viz";
 import { loadPyodide } from "pyodide";
 import vendorManifest from "../vendor/manifest.json" with { type: "json" };
 import { WIREVIZ_DIAGRAM_TYPOGRAPHY } from "../app/wireviz-diagram-typography.ts";
+import { formatAdditionalComponentEntry } from "../app/report-additional-components.ts";
 
 const {
   getTwistedPairAnnotationGeometry,
@@ -96,6 +97,7 @@ from wireviz.wireviz import parse as wireviz_parse
 
     const document = {
       metadata: { title: "Runtime smoke test", revision: "A" },
+      options: { mini_bom_mode: false },
       connectors: {
         J1: {
           type: "Additional components",
@@ -158,6 +160,7 @@ from wireviz.wireviz import parse as wireviz_parse
 harness = wireviz_parse(WIREFORM_DOCUMENT, return_types="harness")
 harness.graph.source
 `);
+    pyodide.globals.set("wireform_format_accessory", formatAdditionalComponentEntry);
     pyodide.runPython(WIREVIZ_DIAGRAM_TYPOGRAPHY);
     const dot = pyodide.runPython("harness.create_graph().source");
 
@@ -165,6 +168,22 @@ harness.graph.source
     assert.deepEqual([...dot.matchAll(/<b>(.*?)<\/b>/g)].map((match) => match[1]),
       ["J1", "Additional components", "J2", "W1", "Additional components"]);
     assert.equal(dot.replace(/<\/?b>/g, ""), baselineDot);
+
+    const miniBomDot = pyodide.runPython(`
+harness.options.mini_bom_mode = True
+harness.create_graph().source
+`);
+    assert.match(miniBomDot, /Wire label, Item #[1-9]\d*, 3 pcs<\/td>/);
+    assert.match(miniBomDot, /Ferrite, Item #[1-9]\d*, 1<\/td>/);
+    const reportDot = pyodide.runPython(`
+wireform_report_accessory_items = {"J1": [7], "W1": [5, None]}
+harness.create_graph().source
+`);
+    assert.match(reportDot, /Wire label, Item #5, 3 pcs<\/td>/);
+    assert.match(reportDot, /Crimp contact, Item #7, 2<\/td>/);
+    assert.match(reportDot, /Ferrite, 1<\/td>/);
+    assert.doesNotMatch(reportDot, / x #|Item #undefined/);
+    pyodide.runPython("harness.options.mini_bom_mode = False");
 
     assert.match(dot, /J1/);
     assert.match(dot, /W1/);

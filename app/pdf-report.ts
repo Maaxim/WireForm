@@ -31,6 +31,7 @@ import {
   type ReportConnectionMappingRow,
 } from "./connection-mapping.ts";
 import { PURCHASED_ASSEMBLY_COLUMNS } from "./purchased-assembly-report.ts";
+import { ADDITIONAL_COMPONENT_ENTRY_COLUMN } from "./report-additional-components.ts";
 import { renderSchematicSvg, SCHEMATIC_LOCATION_NOTE, type HarnessSchematicScene, type PlacedSchematicAnnotation } from "./schematic-scene.ts";
 import type { Bounds } from "./workspace-bounds.ts";
 import { shouldIncludeHarnessSchematic, type ReportExportOptions } from "./report-export-options.ts";
@@ -461,7 +462,7 @@ const PIN_COLUMNS: Array<PdfColumn<ReportPin>> = [
 ];
 
 const CONNECTOR_COMPONENT_COLUMNS: Array<PdfColumn<ReportConnectorAdditionalComponent>> = [
-  { heading: "Type", value: (row) => row.type, layout: contentColumn() },
+  ADDITIONAL_COMPONENT_ENTRY_COLUMN,
   {
     heading: "Manufacturer",
     value: (row) => row.manufacturer,
@@ -488,13 +489,6 @@ const CONNECTOR_COMPONENT_COLUMNS: Array<PdfColumn<ReportConnectorAdditionalComp
   },
   { heading: "Mode", value: (row) => row.quantityMode, layout: contentColumn() },
   {
-    heading: "Calculated",
-    value: (row) => row.calculatedQuantity,
-    numeric: true,
-    layout: compactColumn(),
-  },
-  { heading: "Unit", value: (row) => row.unit, layout: compactColumn() },
-  {
     heading: "Notes",
     value: (row) => row.notes,
     optional: true,
@@ -503,7 +497,7 @@ const CONNECTOR_COMPONENT_COLUMNS: Array<PdfColumn<ReportConnectorAdditionalComp
 ];
 
 const CABLE_COMPONENT_COLUMNS: Array<PdfColumn<ReportCableAdditionalComponent>> = [
-  { heading: "Type", value: (row) => row.type, layout: contentColumn() },
+  ADDITIONAL_COMPONENT_ENTRY_COLUMN,
   {
     heading: "Manufacturer",
     value: (row) => row.manufacturer,
@@ -522,13 +516,6 @@ const CABLE_COMPONENT_COLUMNS: Array<PdfColumn<ReportCableAdditionalComponent>> 
     optional: true,
     layout: flexColumn({ flexWeight: 2 }),
   },
-  {
-    heading: "Qty",
-    value: (row) => row.calculatedQuantity,
-    numeric: true,
-    layout: compactColumn(),
-  },
-  { heading: "Unit", value: (row) => row.unit, layout: compactColumn() },
   {
     heading: "Placement",
     value: (row) => row.placement,

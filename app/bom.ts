@@ -302,7 +302,10 @@ function groupingKey(contribution: BomContribution) {
   ]);
 }
 
-function aggregateContributions(contributions: BomContribution[]) {
+function aggregateContributions(
+  contributions: BomContribution[],
+  rowsByKey?: Map<string, BomRow>,
+) {
   const grouped = new Map<string, AggregatedContribution>();
   for (const contribution of contributions) {
     if (!Number.isFinite(contribution.quantity) || contribution.quantity <= 0) {
@@ -343,19 +346,23 @@ function aggregateContributions(contributions: BomContribution[]) {
         : {}),
     });
   }
-  return [...grouped.values()].map<BomRow>((group) => ({
-    category: group.category,
-    manufacturer: group.manufacturer,
-    mpn: group.mpn,
-    description: [...group.descriptions].sort(naturalCompare).join(" / "),
-    quantity: group.quantity,
-    unit: group.unit,
-    designators: [...group.designators].sort(naturalCompare),
-    notes: [...group.notes].sort(naturalCompare).join("; "),
-    ...(group.approvedAlternatives?.length
-      ? { approvedAlternatives: group.approvedAlternatives }
-      : {}),
-  }));
+  return [...grouped].map(([key, group]) => {
+    const row: BomRow = {
+      category: group.category,
+      manufacturer: group.manufacturer,
+      mpn: group.mpn,
+      description: [...group.descriptions].sort(naturalCompare).join(" / "),
+      quantity: group.quantity,
+      unit: group.unit,
+      designators: [...group.designators].sort(naturalCompare),
+      notes: [...group.notes].sort(naturalCompare).join("; "),
+      ...(group.approvedAlternatives?.length
+        ? { approvedAlternatives: group.approvedAlternatives }
+        : {}),
+    };
+    rowsByKey?.set(key, row);
+    return row;
+  });
 }
 
 export function sortBomRows(rows: BomRow[]) {
@@ -379,7 +386,11 @@ export function sortBomRows(rows: BomRow[]) {
   });
 }
 
-function buildProcurementRows(project: HarnessProject, omittedSubgraphOnly = false) {
+function buildProcurementRows(
+  project: HarnessProject,
+  omittedSubgraphOnly = false,
+  rowsByKey?: Map<string, BomRow>,
+) {
   const assembly = requireValidPurchasedAssemblies(project);
   const contributions: BomContribution[] = [];
   for (const component of project.components) {
@@ -459,11 +470,27 @@ function buildProcurementRows(project: HarnessProject, omittedSubgraphOnly = fal
     }
   }
 
-  return sortBomRows(aggregateContributions(contributions));
+  return sortBomRows(aggregateContributions(contributions, rowsByKey));
 }
 
 export function buildBomRows(project: HarnessProject) {
   return buildProcurementRows(project);
+}
+
+/** Reuse the native BOM's actual grouping keys and final row order for report citations. */
+export function buildReportBom(project: HarnessProject) {
+  const rowsByKey = new Map<string, BomRow>();
+  const rows = buildProcurementRows(project, false, rowsByKey);
+  const itemNumbers = new Map(rows.map((row, index) => [row, index + 1]));
+  return {
+    rows,
+    additionalComponentItemNumber(part: TerminationPart & { unit?: string }) {
+      const contribution = partContribution(part, "Additional component", 1, []);
+      contribution.unit = clean(part.unit) || "pcs";
+      const row = rowsByKey.get(groupingKey(contribution));
+      return row && itemNumbers.get(row);
+    },
+  };
 }
 
 /** Standard WireViz additional_bom_items for the removed manufacturing subgraph.

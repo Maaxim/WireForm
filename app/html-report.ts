@@ -1,5 +1,5 @@
 import {
-  buildBomRows,
+  buildReportBom,
   formatBomQuantity,
   naturalCompare,
   sortBomRows,
@@ -69,6 +69,10 @@ import type { PlacedSchematicAnnotation } from "./schematic-scene.ts";
 import { shouldIncludeHarnessSchematic, type ReportExportOptions } from "./report-export-options.ts";
 import { requireValidPurchasedAssemblies, manufacturingProject, isFactoryConnectorLock } from "./purchased-assemblies.ts";
 import { addPurchasedAssemblyCallouts, addPurchasedAssemblyDiagramSvg, buildPurchasedAssemblyReport, PURCHASED_ASSEMBLY_COLUMNS, type ReportPurchasedAssembly } from "./purchased-assembly-report.ts";
+import {
+  ADDITIONAL_COMPONENT_ENTRY_COLUMN,
+  type ReportAdditionalComponentEntry,
+} from "./report-additional-components.ts";
 
 export interface ReportProjectMetadata {
   title: string;
@@ -113,15 +117,12 @@ export interface ReportConnectorShieldTermination {
   connectedTo: string;
 }
 
-export interface ReportConnectorAdditionalComponent {
-  type: string;
+export interface ReportConnectorAdditionalComponent extends ReportAdditionalComponentEntry {
   manufacturer: string;
   mpn: string;
   description: string;
   baseQuantity: number;
   quantityMode: string;
-  calculatedQuantity: number | string;
-  unit: string;
   notes: string;
 }
 
@@ -162,15 +163,12 @@ export interface ReportTwistedPair {
   notes: string;
 }
 
-export interface ReportCableAdditionalComponent {
-  type: string;
+export interface ReportCableAdditionalComponent extends ReportAdditionalComponentEntry {
   manufacturer: string;
   mpn: string;
   description: string;
   baseQuantity: number;
   quantityMode: string;
-  calculatedQuantity: number | string;
-  unit: string;
   placement: string;
 }
 
@@ -375,7 +373,27 @@ function safePhoto(component: HarnessComponent) {
   };
 }
 
-function buildConnectors(project: HarnessProject, include: (component: HarnessComponent) => boolean = () => true): ReportConnector[] {
+type ReportBom = ReturnType<typeof buildReportBom>;
+
+function additionalComponentEntry(
+  project: HarnessProject,
+  owner: HarnessComponent,
+  part: NonNullable<HarnessComponent["additionalComponents"]>[number],
+  bom: ReportBom,
+): ReportAdditionalComponentEntry {
+  const quantity = additionalComponentQuantity(project, owner, part);
+  const bomItemNumber = quantity !== undefined && quantity > 0
+    ? bom.additionalComponentItemNumber(part)
+    : undefined;
+  return {
+    type: part.type ?? "",
+    calculatedQuantity: quantity ?? "Unavailable",
+    unit: part.unit ?? "",
+    ...(bomItemNumber === undefined ? {} : { bomItemNumber }),
+  };
+}
+
+function buildConnectors(project: HarnessProject, bom: ReportBom, include: (component: HarnessComponent) => boolean): ReportConnector[] {
   return project.components
     .filter(include)
     .filter((component) => CONNECTOR_KINDS.includes(component.kind))
@@ -384,16 +402,12 @@ function buildConnectors(project: HarnessProject, include: (component: HarnessCo
       const photo = safePhoto(component);
       const additionalComponents = (component.additionalComponents ?? []).map(
         (additional) => ({
-          type: additional.type ?? "",
+          ...additionalComponentEntry(project, component, additional, bom),
           manufacturer: additional.manufacturer ?? "",
           mpn: additional.mpn ?? additional.pn ?? "",
           description: additional.subtype ?? "",
           baseQuantity: additional.qty ?? 1,
           quantityMode: additionalComponentModeLabel(additional.qtyMultiplier),
-          calculatedQuantity:
-            additionalComponentQuantity(project, component, additional) ??
-            "Unavailable",
-          unit: additional.unit ?? "pcs",
           notes: additional.notes ?? "",
         }),
       );
@@ -451,7 +465,7 @@ function buildConnectors(project: HarnessProject, include: (component: HarnessCo
     });
 }
 
-function buildCables(project: HarnessProject, include: (component: HarnessComponent) => boolean = () => true): ReportCable[] {
+function buildCables(project: HarnessProject, bom: ReportBom, include: (component: HarnessComponent) => boolean = () => true): ReportCable[] {
   return project.components
     .filter(include)
     .filter((component) => CABLE_KINDS.includes(component.kind))
@@ -581,7 +595,7 @@ function buildCables(project: HarnessProject, include: (component: HarnessCompon
             if (conductors) placementParts.push(conductors);
             if (placement?.note) placementParts.push(placement.note);
             return {
-              type: additional.type ?? "",
+              ...additionalComponentEntry(project, component, additional, bom),
               manufacturer: additional.manufacturer ?? "",
               mpn: additional.mpn ?? additional.pn ?? "",
               description: additional.subtype ?? "",
@@ -589,10 +603,6 @@ function buildCables(project: HarnessProject, include: (component: HarnessCompon
               quantityMode: additionalComponentModeLabel(
                 additional.qtyMultiplier,
               ),
-              calculatedQuantity:
-                additionalComponentQuantity(project, component, additional) ??
-                "Unavailable",
-              unit: additional.unit ?? "pcs",
               placement: placementParts.join("; "),
             };
           },
@@ -895,6 +905,7 @@ export function sanitizeDiagramSvg(svg: string) {
 export function buildHarnessReportModel(
   project: HarnessProject,
   diagramSvg: string,
+  bom = buildReportBom(project),
 ): HarnessReportModel {
   const classification = requireValidPurchasedAssemblies(project);
   const manufacturing = manufacturingProject(project, classification);
@@ -904,8 +915,8 @@ export function buildHarnessReportModel(
   const accessorySource = { ...project, components: project.components.map(node => ({ ...node,
     additionalComponents: node.additionalComponents?.filter(part => !classification.connectorIds.has(node.id) || !isFactoryConnectorLock(node, part.type)) })) };
   const accessoryGroups = [
-    ...buildCables(accessorySource, node => owned.has(node.id)).map(({ designator, additionalComponents }) => ({ designator, additionalComponents })),
-    ...buildConnectors(accessorySource, node => owned.has(node.id)).map(({ designator, additionalComponents }) => ({ designator,
+    ...buildCables(accessorySource, bom, node => owned.has(node.id)).map(({ designator, additionalComponents }) => ({ designator, additionalComponents })),
+    ...buildConnectors(accessorySource, bom, node => owned.has(node.id)).map(({ designator, additionalComponents }) => ({ designator,
       additionalComponents: additionalComponents.map(part => ({ ...part, placement: part.notes })) })),
   ].filter(group => group.additionalComponents.length);
   const purchasedAssemblies = buildPurchasedAssemblyReport(project, classification);
@@ -922,11 +933,11 @@ export function buildHarnessReportModel(
     diagramSvg: addPurchasedAssemblyDiagramSvg(manufacturingDiagram, schematic),
     schematic,
     connectionMapping: buildConnectionMappingRows(manufacturing),
-    connectors: buildConnectors(instructions, node => !classification.connectorIds.has(node.id)),
-    cables: buildCables(manufacturing),
+    connectors: buildConnectors(instructions, bom, node => !classification.connectorIds.has(node.id)),
+    cables: buildCables(manufacturing, bom),
     twistedPairs: buildTwistedPairs(manufacturing),
     terminations: buildTerminations(instructions),
-    bomRows: buildBomRows(project),
+    bomRows: bom.rows,
     harnessImages: buildHarnessImages(project),
   };
 }
@@ -1089,7 +1100,7 @@ function connectorSection(connector: ReportConnector, index: number) {
   const additionalComponentColumns: Array<
     TableColumn<ReportConnectorAdditionalComponent>
   > = [
-    { heading: "Type", value: (row) => row.type, layout: contentColumn() },
+    ADDITIONAL_COMPONENT_ENTRY_COLUMN,
     {
       heading: "Manufacturer",
       value: (row) => row.manufacturer,
@@ -1119,13 +1130,6 @@ function connectorSection(connector: ReportConnector, index: number) {
       value: (row) => row.quantityMode,
       layout: contentColumn(),
     },
-    {
-      heading: "Calculated",
-      value: (row) => row.calculatedQuantity,
-      numeric: true,
-      layout: compactColumn(),
-    },
-    { heading: "Unit", value: (row) => row.unit, layout: compactColumn() },
     {
       heading: "Notes",
       value: (row) => row.notes,
@@ -1302,7 +1306,7 @@ function cableAdditionalComponentsSection(
 ) {
   if (!cable.additionalComponents.length) return "";
   const columns: Array<TableColumn<ReportCableAdditionalComponent>> = [
-    { heading: "Type", value: (row) => row.type, layout: contentColumn() },
+    ADDITIONAL_COMPONENT_ENTRY_COLUMN,
     {
       heading: "Manufacturer",
       value: (row) => row.manufacturer,
@@ -1321,13 +1325,6 @@ function cableAdditionalComponentsSection(
       optional: true,
       layout: flexColumn({ flexWeight: 2 }),
     },
-    {
-      heading: "Qty",
-      value: (row) => row.calculatedQuantity,
-      numeric: true,
-      layout: compactColumn(),
-    },
-    { heading: "Unit", value: (row) => row.unit, layout: compactColumn() },
     {
       heading: "Placement",
       value: (row) => row.placement,
@@ -1430,6 +1427,7 @@ function cableConductorsSection(cable: ReportCable) {
 }
 
 const REPORT_CSS = `
+.cable-additional-components h3 span{font-weight:bold}
 :root{color-scheme:light;font-family:Inter,Segoe UI,Arial,sans-serif;color:#17212b;background:#fff;font-size:14px}
 *{box-sizing:border-box}body{margin:0;background:#eef1f3}header,main{width:min(1500px,calc(100% - 32px));margin:0 auto}header{padding:32px 0 20px}main{padding-bottom:48px}h1{font-size:2rem;margin:0 0 8px;letter-spacing:-.02em}h2{font-size:1.45rem;margin:0 0 16px;border-bottom:2px solid #1f6f78;padding-bottom:8px}h3{font-size:1.15rem;margin:0 0 14px}h3 span{font-weight:400;color:#62717d;margin-left:8px}h4{margin:18px 0 8px}.subtitle{color:#52616d;margin:0}.report-section,.connector-card{background:#fff;border:1px solid #ccd4d9;border-radius:8px;padding:20px;margin:0 0 20px;box-shadow:0 1px 3px #14212b12}.toc{background:#f7f9fa;border:1px solid #d8dfe3;border-radius:6px;padding:12px 16px;margin-top:20px}.toc strong{margin-right:12px}.toc a{color:#125d67;margin-right:14px}.metadata{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:18px 0}.metadata.compact{margin:0;align-content:start}.metadata div{border-left:3px solid #86a8ad;padding-left:9px}.metadata dt{font-size:.72rem;text-transform:uppercase;letter-spacing:.06em;color:#667783}.metadata dd{margin:2px 0 0;font-weight:600}.diagram{overflow:auto;text-align:center;background:#fff}.diagram svg{display:block;max-width:100%;height:auto;margin:0 auto}.connector-overview{display:grid;grid-template-columns:minmax(260px,1fr) auto;gap:20px;align-items:start}figure{margin:0}figure img{display:block;max-width:260px;max-height:180px;width:auto;height:auto;border:1px solid #d6dde1;border-radius:5px}figcaption{font-size:.75rem;color:#6c7880;margin-top:4px;max-width:260px}.cable-components{margin-top:18px;padding-top:16px;border-top:1px solid #dce3e6}.cable-components h3{margin-bottom:8px}.table-wrap{overflow-x:auto;max-width:100%}table{width:100%;border-collapse:collapse;font-size:.86rem}.report-table{table-layout:auto}.report-col-compact{width:1%}.report-col-content{width:1%}.report-col-flex{width:auto}.report-nowrap{white-space:nowrap;overflow-wrap:normal}.report-prefer-nowrap{white-space:nowrap;overflow-wrap:normal}.report-col-flex{overflow-wrap:anywhere}th,td{border:1px solid #d5dce0;padding:7px 8px;text-align:left;vertical-align:top;white-space:pre-wrap;overflow-wrap:anywhere}th{background:#e9eff1;color:#253640;font-size:.76rem;text-transform:uppercase;letter-spacing:.035em}th.report-nowrap,td.report-nowrap,th.report-prefer-nowrap,td.report-prefer-nowrap{white-space:nowrap;overflow-wrap:normal}tbody tr:nth-child(even){background:#f8fafb}.number{text-align:right;font-variant-numeric:tabular-nums}.muted,.empty{color:#74818a}.notes,.harness-notes{white-space:pre-wrap;background:#f7f9fa;border-left:3px solid #89aeb3;padding:9px 11px}.harness-notes{margin:0;line-height:1.55}.wire-color-value{display:inline-flex;align-items:center;gap:6px;max-width:100%;white-space:nowrap}.wire-color-swatch{display:inline-block;flex:0 0 auto;width:38px;height:12px;border:1px solid #66777e;border-radius:3px;box-shadow:0 0 0 1px #ffffffbf inset}.report-footer{font-size:.78rem;color:#64737d;text-align:center;margin-top:28px}
 .mapping-note{margin:-6px 0 12px;color:#64737d;font-size:.82rem}.connection-conductor{display:inline-flex;align-items:center;gap:6px}.connection-conductor .wire-color-swatch{width:28px}.harness-images{padding-bottom:8px}.harness-image{margin:0 0 28px;padding:0 0 24px;border-bottom:1px solid #dce3e6;text-align:center}.harness-image:last-child{border-bottom:0;margin-bottom:0}.harness-image h3{text-align:left}.harness-image img{display:block;width:auto;height:auto;max-width:100%;max-height:760px;object-fit:contain;margin:0 auto;border:1px solid #ccd4d9;border-radius:5px}.harness-image figcaption{max-width:none;margin:10px auto 0;text-align:left;white-space:pre-wrap;font-size:.9rem;color:#455661}

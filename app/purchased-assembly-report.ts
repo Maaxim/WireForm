@@ -6,6 +6,7 @@ import { naturalCompare } from "./bom.ts";
 import { wrapPdfCellText } from "./report-table-layout.ts";
 import type { HarnessSchematicScene, SchematicSceneEntity } from "./schematic-scene.ts";
 import { serializeSchematicPrimitive } from "./schematic-scene.ts";
+import { formatAdditionalComponentEntry, type ReportAdditionalComponentEntry } from "./report-additional-components.ts";
 
 export interface ReportPurchasedAssembly {
   designator: string; manufacturer: string; mpn: string; description: string;
@@ -35,7 +36,10 @@ export const PURCHASED_ASSEMBLY_COLUMNS = [
 ];
 
 /** Procurement callouts, with no electrical ports/edges or synthetic topology. */
-export function addPurchasedAssemblyCallouts(scene: HarnessSchematicScene, rows: ReportPurchasedAssembly[], accessories: { designator: string; additionalComponents: { type: string; mpn: string; calculatedQuantity: number | string; unit: string }[] }[]) {
+export function addPurchasedAssemblyCallouts(scene: HarnessSchematicScene, rows: ReportPurchasedAssembly[], accessories: {
+  designator: string;
+  additionalComponents: (ReportAdditionalComponentEntry & { mpn: string })[];
+}[]) {
   if (!rows.length) return scene;
   let y = scene.bounds.maxY + 24;
   const x = scene.bounds.minX + 20, width = 480;
@@ -44,8 +48,11 @@ export function addPurchasedAssemblyCallouts(scene: HarnessSchematicScene, rows:
     const owners = [row.designator, ...row.includedConnectors.split(", ")];
     const lines = [`${row.designator} — Purchased Cable Assembly`, `${row.manufacturer} / ${row.mpn}`, row.description,
       `Length: ${row.length || "Not specified"} · Included Connectors: ${row.includedConnectors}`,
-      ...accessories.filter(group => owners.includes(group.designator)).flatMap(group => group.additionalComponents.map(part =>
-        `External accessory on ${group.designator}: ${part.type} / ${part.mpn} · ${part.calculatedQuantity} ${part.unit}`))]
+      ...accessories.filter(group => owners.includes(group.designator)).flatMap(group => group.additionalComponents.map(part => {
+        const partNumber = part.mpn ? ` (${part.mpn})` : "";
+        const entry = formatAdditionalComponentEntry(part.type, part.calculatedQuantity, part.unit, part.bomItemNumber);
+        return `External accessory on ${group.designator}${partNumber}: ${entry}`;
+      }))]
       .filter(Boolean).flatMap(line => wrapPdfCellText(line, width - 24, 12));
     const height = lines.length * 18 + 24;
     const rect = { x, y, width, height }; focusRects.push(rect);

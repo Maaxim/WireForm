@@ -270,7 +270,7 @@ test("HTML report shows effective quantity and resolved placement while reusing 
 test("report groups compact accessory tables with each cable in natural order", () => {
   const { project, cable } = projectWithCable(2);
   cable.additionalComponents = [
-    { id: "w1-sleeve", type: "Sleeve", qty: 1, unit: "pcs" },
+    { id: "w1-sleeve", type: "Sleeve", qty: 1 },
     {
       id: "w1-shrink",
       type: "Heat shrink",
@@ -279,6 +279,7 @@ test("report groups compact accessory tables with each cable in natural order", 
       unit: "pcs",
       placement: { end: "both" },
     },
+    { id: "unused-accessory", type: "Unused sleeve", qty: 0 },
   ];
   for (const number of [10, 2, 9]) {
     const extra = model.makeComponent("wire", number, `wire-${number}`);
@@ -302,7 +303,7 @@ test("report groups compact accessory tables with each cable in natural order", 
         component.calculatedQuantity,
       ]),
     ),
-    [["W1", 1], ["W1", 2], ["W2", 1], ["W9", 1], ["W10", 1]],
+    [["W1", 1], ["W1", 2], ["W1", 0], ["W2", 1], ["W9", 1], ["W10", 1]],
   );
   const bomBefore = structuredClone(value.bomRows);
   const html = report.renderHarnessReportHtml(value);
@@ -320,11 +321,14 @@ test("report groups compact accessory tables with each cable in natural order", 
   const w1Section = html.match(
     /<h3>W1 <span>Additional Components<\/span><\/h3>([\s\S]*?)<\/article>/,
   )?.[1];
-  assert.match(w1Section, /Sleeve/);
-  assert.match(w1Section, /Heat shrink/);
+  const sleeveItem = value.bomRows.findIndex((row) => row.category === "Sleeve") + 1;
+  const shrinkItem = value.bomRows.findIndex((row) => row.category === "Heat shrink") + 1;
+  assert.ok(sleeveItem > 0 && shrinkItem > 0);
+  assert.ok(w1Section.includes(`Sleeve, Item #${sleeveItem}, 1</td>`));
+  assert.ok(w1Section.includes(`Heat shrink, Item #${shrinkItem}, 2 pcs</td>`));
+  assert.ok(w1Section.includes("Unused sleeve, 0</td>"));
   assert.match(w1Section, /Both ends/);
-  assert.match(w1Section, /<th class="number report-col-compact report-nowrap">Qty<\/th>/);
-  assert.doesNotMatch(w1Section, /Base qty|Calculated/);
+  assert.doesNotMatch(w1Section, /Base qty|Calculated|>Qty<|>Unit</);
   assert.deepEqual(value.bomRows, bomBefore);
 });
 

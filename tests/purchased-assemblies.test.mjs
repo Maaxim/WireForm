@@ -236,7 +236,8 @@ test("property editor shows read-only procurement fields without unrestricted st
 test("manufacturing UI exports use projection while topology preview and Onshape keep the original project", async () => {
   const source = await readFile(new URL("../app/HarnessStudio.tsx", import.meta.url), "utf8");
   assert.match(source, /const wirevizDocument = useMemo\(\(\) => buildWireVizDocument\(project\)/);
-  assert.match(source, /document: buildManufacturingWireVizDocument\(project\)/);
+  assert.match(source, /const manufacturingDocument = buildManufacturingWireVizDocument\(project\)/);
+  assert.match(source, /document: manufacturingDocument/);
   assert.match(source, /buildWireVizDocument\(manufacturingProject\(project\)\)/);
   assert.match(source, /buildOnshapeCableWireExport\(project\)/);
 });
