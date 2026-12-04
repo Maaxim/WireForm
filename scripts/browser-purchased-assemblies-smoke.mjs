@@ -11,6 +11,9 @@ import { buildOnshapeCableWireExport, serializeOnshapeCableWireCsv, onshapeCsvFi
 export async function runPurchasedAssemblyChecks({ command, evaluate, click, load, saved, readProject, waitFor, setValue, flush, output, exceptions }) {
   const fixture = purchasedAssemblyFixture("cable", false), path = join(output, "purchased-fixture.wireform.json");
   await writeFile(path, serializeProjectFile(fixture)); await load(path);
+  if (!await evaluate("document.querySelector('[role=menuitemcheckbox]').getAttribute('aria-checked') === 'true'")) {
+    await click(".tools-menu summary"); await click("[role=menuitemcheckbox]"); await click(".tools-menu summary");
+  }
   await waitFor(`document.body.textContent.includes('Preview rendered locally')`, "original topology preview");
   const original = await readProject(), onshape = serializeOnshapeCableWireCsv(buildOnshapeCableWireExport(original).rows);
   await click('[data-testid="node-C1"]');

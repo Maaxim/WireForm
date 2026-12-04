@@ -5,6 +5,7 @@ const FALLBACK_PREFIX = "wireform:";
 
 export const AUTOSAVE_KEY = "project-autosave";
 export const LIBRARIES_KEY = "user-libraries";
+export const WIREVIZ_OUTPUT_VISIBILITY_KEY = "show-wireviz-output";
 
 function openDatabase(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {

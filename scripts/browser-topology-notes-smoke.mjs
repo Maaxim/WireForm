@@ -16,6 +16,9 @@ export async function runTopologyNoteChecks({ command, evaluate, click, load, sa
   project.links.push({ id: "shield", from: { nodeId: "c1", portId: "shield", side: "left" }, to: { nodeId: "j1", portId: "connector-shield:shell", side: "right" } });
   project.twistedPairs = [{ id: "tp", designator: "TP1", members: bundle.conductorIds.slice(0, 2).map(conductorId => ({ kind: "bundle-conductor", bundleId: bundle.id, conductorId })), twistDirection: "S" }];
   const path = join(output, "sticky-notes.wireform.json"); await writeFile(path, serializeProjectFile(project)); await load(path);
+  if (!await evaluate("document.querySelector('[role=menuitemcheckbox]').getAttribute('aria-checked') === 'true'")) {
+    await click(".tools-menu summary"); await click("[role=menuitemcheckbox]"); await click(".tools-menu summary");
+  }
   await waitFor(`document.body.textContent.includes('Preview rendered locally')`, "initial WireViz preview"); await new Promise(resolve => setTimeout(resolve, 700));
   const original = await readProject();
   await evaluate(`window.noteWrites=0;window.noteWorkerPosts=0;const put=IDBObjectStore.prototype.put;IDBObjectStore.prototype.put=function(v,k){if(k==='project-autosave')noteWrites++;return put.apply(this,arguments)};const post=Worker.prototype.postMessage;Worker.prototype.postMessage=function(v){if(v?.type==='render')noteWorkerPosts++;return post.apply(this,arguments)}`);

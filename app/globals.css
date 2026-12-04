@@ -66,8 +66,12 @@ select:focus-visible {
   min-width: 1120px;
   min-height: 100vh;
   display: grid;
-  grid-template-rows: 68px minmax(590px, calc(100vh - 338px)) 270px;
+  grid-template-rows: 68px minmax(590px, calc(100vh - 68px));
   overflow: hidden;
+}
+
+.studio.wireviz-output-visible {
+  grid-template-rows: 68px minmax(590px, calc(100vh - 338px)) 270px;
 }
 
 .topbar {
@@ -266,6 +270,9 @@ select:focus-visible {
   min-height: 0;
   display: grid;
   grid-template-columns: 238px minmax(0, 1fr) 292px;
+}
+
+.wireviz-output-visible > .workspace {
   border-bottom: 1px solid #c9d2d1;
 }
 
@@ -2261,14 +2268,13 @@ select:focus-visible {
   border-right: 1px solid var(--line);
 }
 
-.output-tabs::before {
-  content: "OUTPUT";
-  display: block;
+.output-tabs h2 {
   margin: 0 8px 9px;
   color: #8c999d;
   font-size: 8px;
   font-weight: 800;
   letter-spacing: 0.12em;
+  text-transform: uppercase;
 }
 
 .output-tabs button {

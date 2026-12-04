@@ -46,6 +46,8 @@ import {
   Save,
   Settings2,
   Shield,
+  Square,
+  SquareCheck,
   StickyNote,
   Trash2,
   Undo2,
@@ -196,6 +198,7 @@ import {
 import {
   AUTOSAVE_KEY,
   LIBRARIES_KEY,
+  WIREVIZ_OUTPUT_VISIBILITY_KEY,
   readLocalDocument,
   writeLocalDocument,
 } from "./storage";
@@ -940,6 +943,10 @@ export function HarnessStudio() {
   const [showGrid, setShowGrid] = useState(true);
   const [snapToGridEnabled, setSnapToGridEnabled] = useState(true);
   const [topologyNoteRects, setTopologyNoteRects] = useState<LayoutRect[]>([]);
+  const [showWireVizOutput, setShowWireVizOutput] = useState<boolean | null>(null);
+  // The drawer can be used alongside either workspace view. Keep track of
+  // which region was active before focus moves to the Tools menu.
+  const outputActiveRef = useRef(false);
   const [activeOutput, setActiveOutput] = useState<"preview" | "yaml">(
     "preview",
   );
@@ -1521,6 +1528,16 @@ export function HarnessStudio() {
       mounted = false;
     };
   }, [replaceProject]);
+
+  useEffect(() => {
+    let mounted = true;
+    void readLocalDocument<unknown>(WIREVIZ_OUTPUT_VISIBILITY_KEY).then((stored) => {
+      if (mounted) setShowWireVizOutput(current => current ?? (stored === true));
+    }).catch(() => {
+      // The drawer remains hidden when its preference is unavailable.
+    });
+    return () => { mounted = false; };
+  }, []);
 
   useEffect(() => {
     if (!storageReady || autosaveBlocked) return;
@@ -3061,8 +3078,19 @@ export function HarnessStudio() {
     ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(displayPreviewSvg)}`
     : "";
 
+  const changeWireVizOutputVisibility = (visible: boolean) => {
+    if (!visible && outputActiveRef.current) {
+      setSchematicView(false);
+    }
+    outputActiveRef.current = false;
+    setShowWireVizOutput(visible);
+    void writeLocalDocument(WIREVIZ_OUTPUT_VISIBILITY_KEY, visible).catch(() => {
+      setNotice("The WireViz Output preference could not be saved.");
+    });
+  };
+
   return (
-    <main className="studio">
+    <main className={showWireVizOutput ? "studio wireviz-output-visible" : "studio"}>
       <header className="topbar">
         <div className="brand" aria-label="WireForm home">
           <span className="brand-mark" aria-hidden="true">
@@ -3106,7 +3134,13 @@ export function HarnessStudio() {
         </div>
 
         <div className="top-actions">
-          <details className="tools-menu">
+          <details className="tools-menu" onKeyDown={(event) => {
+            if (event.key === "Escape") {
+              event.stopPropagation();
+              event.currentTarget.open = false;
+              event.currentTarget.querySelector("summary")?.focus();
+            }
+          }}>
             <summary className="icon-button">Tools <ChevronDown size={13} /></summary>
             <div role="menu" aria-label="Tools">
               <button role="menuitem" onClick={(event) => {
@@ -3114,6 +3148,12 @@ export function HarnessStudio() {
                 if (details) details.open = false;
                 setPropertyEditorOpen(true);
               }}><FileSpreadsheet size={15} /> Property Editor</button>
+              <button type="button" role="menuitemcheckbox" aria-checked={showWireVizOutput === true}
+                aria-controls={showWireVizOutput ? "wireviz-output" : undefined}
+                onClick={() => changeWireVizOutputVisibility(!showWireVizOutput)}>
+                {showWireVizOutput ? <SquareCheck size={15} /> : <Square size={15} />}
+                Show WireViz Output
+              </button>
             </div>
           </details>
           <button
@@ -3309,7 +3349,9 @@ export function HarnessStudio() {
         </div>
       </header>
 
-      <div className="workspace">
+      <div className="workspace"
+        onClickCapture={() => { outputActiveRef.current = false; }}
+        onFocusCapture={() => { outputActiveRef.current = false; }}>
         <aside className="palette-panel" hidden={schematicView}>
           <div className="panel-heading">
             <div>
@@ -5185,10 +5227,14 @@ export function HarnessStudio() {
         </aside>
       </div>
 
-      <section className="output-drawer">
-        <div className="output-tabs">
+      {showWireVizOutput && <section id="wireviz-output" className="output-drawer" aria-labelledby="wireviz-output-heading"
+        onClickCapture={() => { outputActiveRef.current = true; }}
+        onFocusCapture={() => { outputActiveRef.current = true; }}>
+        <nav className="output-tabs" aria-labelledby="wireviz-output-heading">
+          <h2 id="wireviz-output-heading">Output</h2>
           <button
             className={activeOutput === "preview" ? "active" : ""}
+            aria-pressed={activeOutput === "preview"}
             onClick={() => setActiveOutput("preview")}
           >
             <Eye size={15} />
@@ -5196,12 +5242,13 @@ export function HarnessStudio() {
           </button>
           <button
             className={activeOutput === "yaml" ? "active" : ""}
+            aria-pressed={activeOutput === "yaml"}
             onClick={() => setActiveOutput("yaml")}
           >
             <FileCode2 size={15} />
             Generated YAML
           </button>
-        </div>
+        </nav>
         <div className="runtime-status">
           {previewStatus === "ready" ? (
             <Check size={14} />
@@ -5269,7 +5316,7 @@ export function HarnessStudio() {
             </pre>
           </div>
         )}
-      </section>
+      </section>}
 
       {projectFilesOpen && (
         <ProjectFilesDialog key={project.projectId}
