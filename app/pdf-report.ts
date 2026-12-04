@@ -989,7 +989,6 @@ function cover(model: HarnessReportModel, context: PdfTableContext): Content[] {
       ["Project / Harness", title],
       ["Company", model.project.company],
       ["Revision", model.project.revision],
-      ["WireForm schema", model.project.schemaVersion],
     ], context),
     {
       text: "This report is generated documentation. The .wireform.json project remains the authoritative editable source.",

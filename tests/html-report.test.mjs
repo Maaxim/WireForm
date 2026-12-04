@@ -123,8 +123,17 @@ test("report model maps metadata and naturally orders components", () => {
     revision: 'B "release"',
     company: "Müller & Söhne",
     notes: "",
-    schemaVersion: 5,
   });
+  const html = report.renderHarnessReportHtml(value);
+  const header = html.match(/<header>([\s\S]*?)<\/header>/)[1];
+  assert.deepEqual([...header.matchAll(/<dt>(.*?)<\/dt>/g)].map((match) => match[1]), [
+    "Revision", "Company",
+  ]);
+  const withoutMetadata = report.renderHarnessReportHtml({
+    ...value,
+    project: { ...value.project, revision: "", company: "" },
+  });
+  assert.doesNotMatch(withoutMetadata.match(/<header>([\s\S]*?)<\/header>/)[1], /<dl\b/);
   assert.deepEqual(
     value.connectors.map((item) => item.designator),
     ["X1", "X2", "X10"],

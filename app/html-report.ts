@@ -75,7 +75,6 @@ export interface ReportProjectMetadata {
   revision: string;
   company: string;
   notes: string;
-  schemaVersion: number;
 }
 
 export interface ReportPin {
@@ -919,7 +918,6 @@ export function buildHarnessReportModel(
       revision: project.revision,
       company: project.company,
       notes: project.notes ?? "",
-      schemaVersion: project.schemaVersion,
     },
     diagramSvg: addPurchasedAssemblyDiagramSvg(manufacturingDiagram, schematic),
     schematic,
@@ -1753,6 +1751,9 @@ export function renderHarnessReportHtml(model: HarnessReportModel, options: Repo
     "No physical conductors are defined.",
   )}</section>`;
   const title = clean(model.project.title) || "Untitled Harness";
+  const projectMetadata =
+    metadataItem("Revision", model.project.revision) +
+    metadataItem("Company", model.project.company);
   const detailedConnectors = model.connectors.filter(
     (connector) => !connector.compact,
   );
@@ -1772,11 +1773,7 @@ export function renderHarnessReportHtml(model: HarnessReportModel, options: Repo
 <header>
 <h1>${escapeHtml(title)}</h1>
 <p class="subtitle">WireForm harness engineering report</p>
-<dl class="metadata">
-${metadataItem("Revision", model.project.revision)}
-${metadataItem("Company", model.project.company)}
-${metadataItem("WireForm schema", model.project.schemaVersion)}
-</dl>
+${projectMetadata ? `<dl class="metadata">${projectMetadata}</dl>` : ""}
 <nav class="toc" aria-label="Report contents"><strong>Contents</strong><a href="#diagram">Diagram</a>${includeHarnessSchematic ? '<a href="#harness-schematic">Harness schematic</a>' : ""}<a href="#connection-mapping">Connection mapping</a><a href="#connectors">Connectors</a><a href="#cables">Cables / wires</a><a href="#twisted-pairs">Twisted pairs</a><a href="#terminations">Terminations</a><a href="#bom">BOM</a>${notesLink}${imagesLink}</nav>
 </header>
 <main>

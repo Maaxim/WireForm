@@ -168,6 +168,12 @@ test("PDF renderer consumes the shared report model and native BOM rows", async 
 
   const definition = pdfReport.buildHarnessPdfDocument(report);
   assert.deepEqual(project, before, "PDF definition generation must not mutate project state");
+  const coverTable = definition.content.find((node) => node.table);
+  assert.deepEqual(coverTable.table.body.map((row) => row.map((cell) => cell.text)), [
+    ["PROJECT / HARNESS", project.title],
+    ["COMPANY", project.company],
+    ["REVISION", project.revision],
+  ]);
   const rendered = allText(definition.content);
   for (const expected of [
     "Prüfstand µ Harness",
