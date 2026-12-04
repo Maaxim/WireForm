@@ -2,6 +2,7 @@ import { instance, type Viz } from "@viz-js/viz";
 import { prepareHarnessDiagramDot } from "./diagram-annotations.ts";
 import type { ConnectorShieldDiagramRoute } from "./diagram-annotations.ts";
 import type { ShieldDiagramStyle } from "./shield-routing.ts";
+import { WIREVIZ_DIAGRAM_TYPOGRAPHY } from "./wireviz-diagram-typography.ts";
 import {
   PYODIDE_VERSION,
   PYTHON_GRAPHVIZ_WHEEL_PATH,
@@ -159,6 +160,7 @@ sys.modules["yaml"] = yaml_module
 
 from wireviz.wireviz import parse as wireviz_parse
 `);
+    pyodide.runPython(WIREVIZ_DIAGRAM_TYPOGRAPHY);
 
     const viz = await instance();
     self.postMessage({

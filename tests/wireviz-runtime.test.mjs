@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { instance } from "@viz-js/viz";
 import { loadPyodide } from "pyodide";
 import vendorManifest from "../vendor/manifest.json" with { type: "json" };
+import { WIREVIZ_DIAGRAM_TYPOGRAPHY } from "../app/wireviz-diagram-typography.ts";
 
 const {
   getTwistedPairAnnotationGeometry,
@@ -97,7 +98,7 @@ from wireviz.wireviz import parse as wireviz_parse
       metadata: { title: "Runtime smoke test", revision: "A" },
       connectors: {
         J1: {
-          type: "Source",
+          type: "Additional components",
           pincount: 3,
           pinlabels: ["PWR", "GND", "SHIELD"],
           additional_components: [
@@ -153,10 +154,17 @@ from wireviz.wireviz import parse as wireviz_parse
 
     const pythonDocument = pyodide.toPy(document);
     pyodide.globals.set("WIREFORM_DOCUMENT", pythonDocument);
-    const dot = pyodide.runPython(`
+    const baselineDot = pyodide.runPython(`
 harness = wireviz_parse(WIREFORM_DOCUMENT, return_types="harness")
 harness.graph.source
 `);
+    pyodide.runPython(WIREVIZ_DIAGRAM_TYPOGRAPHY);
+    const dot = pyodide.runPython("harness.create_graph().source");
+
+    // Apart from the two intended label rows, the original DOT is unchanged.
+    assert.deepEqual([...dot.matchAll(/<b>(.*?)<\/b>/g)].map((match) => match[1]),
+      ["J1", "Additional components", "J2", "W1", "Additional components"]);
+    assert.equal(dot.replace(/<\/?b>/g, ""), baselineDot);
 
     assert.match(dot, /J1/);
     assert.match(dot, /W1/);
@@ -195,7 +203,7 @@ harness.graph.source
       format: "svg",
       images: [{ name: imagePath, width: 80, height: 60 }],
     };
-    const baselineSvg = viz.renderString(dot, renderOptions);
+    const baselineSvg = viz.renderString(baselineDot, renderOptions);
     let svg = viz.renderString(diagramDot, renderOptions);
     const nativeShieldSvg = viz.renderString(nativeShieldDot, renderOptions);
     assert.match(nativeShieldDot, /port="connector_shield_73_68_65_6c_6c_2d_61"/);
@@ -235,8 +243,11 @@ harness.graph.source
     assert.ok(rightShieldEdge.maxX <= bothEndJ2.minX + 0.01);
     svg = svg.split(imagePath).join(imageDataUrl);
     assert.match(svg, /<svg\b/);
-    assert.match(svg, />J1</);
-    assert.match(svg, />W1</);
+    const boldLabels = [...svg.matchAll(/<text\b[^>]*font-weight="bold"[^>]*>([^<]*)<\/text>/g)]
+      .map((match) => match[1]);
+    assert.deepEqual(boldLabels.sort(), ["Additional components", "Additional components", "J1", "J2", "W1"]);
+    const reportSvg = prepareHarnessDiagramSvg(model.createEmptyProject(), svg);
+    assert.match(reportSvg, /<text\b[^>]*font-weight="bold"[^>]*>W1<\/text>/);
     assert.match(svg, /data:image\/png;base64/);
     assert.match(svg, /#0066ff/);
     assert.match(svg, /#ffffff/);
