@@ -56,6 +56,8 @@ import {
 } from "lucide-react";
 import YAML from "yaml";
 import { ProjectFilesDialog } from "./ProjectFilesDialog";
+import { DocumentViewer, PdfDocumentContent } from "./ProjectFileViewer";
+import type { GeneratedPdfReport } from "./pdf-report";
 import { TopologyNotesLayer, type TopologyNotesHandle } from "./TopologyNotesLayer";
 import { TOPOLOGY_NOTE_LIMIT, validateTopologyNotes, type TopologyStickyNote } from "./topology-notes";
 import { OnshapeLengthsDialog } from "./OnshapeLengthsDialog";
@@ -308,7 +310,6 @@ interface PreviewMessage {
 interface PendingReportRender {
   resolve: (svg: string) => void;
   reject: (error: Error) => void;
-  timeout: number;
 }
 
 const NODE_WIDTH = 224;
@@ -975,9 +976,19 @@ export function HarnessStudio() {
   const [dirty, setDirty] = useState(false);
   const [reportExporting, setReportExporting] = useState(false);
   const [pdfExporting, setPdfExporting] = useState(false);
+  const [pdfError, setPdfError] = useState("");
+  const [pdfPreview, setPdfPreview] = useState<{
+    generated: GeneratedPdfReport;
+    project: HarnessProject;
+    includeSchematic: boolean;
+  } | null>(null);
+  const pdfRequestRef = useRef<{ controller: AbortController; preview: boolean } | null>(null);
+  const reportSettingsRef = useRef<HTMLDetailsElement>(null);
   // There is no saved report-preferences store; keep both exports synchronized
   // across menu openings and project changes without touching project autosave.
   const [reportExportOptions, setReportExportOptions] = useState<ReportExportOptions>({ ...DEFAULT_REPORT_EXPORT_OPTIONS });
+  const previewStale = pdfPreview !== null && (pdfPreview.project !== project ||
+    pdfPreview.includeSchematic !== shouldIncludeHarnessSchematic(reportExportOptions));
   const [onshapeExportOpen, setOnshapeExportOpen] = useState(false);
   const [onshapeLengthImport, setOnshapeLengthImport] = useState<{ file: OnshapeLengthFile; filename: string } | null>(null);
   const [onshapeWarningsAcknowledged, setOnshapeWarningsAcknowledged] =
@@ -1553,7 +1564,7 @@ export function HarnessStudio() {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (projectFilesOpen || propertyEditorOpen || identityTargetId || onshapeLengthImport) return;
+      if (projectFilesOpen || propertyEditorOpen || identityTargetId || onshapeLengthImport || pdfPreview) return;
       const target = event.target as HTMLElement | null;
       const isEditing =
         target?.tagName === "INPUT" ||
@@ -1619,6 +1630,7 @@ export function HarnessStudio() {
   }, [
     schematicView,
     projectFilesOpen,
+    pdfPreview,
     propertyEditorOpen,
     onshapeLengthImport,
     identityTargetId,
@@ -1646,8 +1658,6 @@ export function HarnessStudio() {
         ? pendingReportRendersRef.current.get(message.requestId)
         : undefined;
       if (pendingReport) {
-        window.clearTimeout(pendingReport.timeout);
-        pendingReportRendersRef.current.delete(message.requestId!);
         if (message.type === "result" && message.svg) {
           pendingReport.resolve(message.svg);
         } else {
@@ -1676,17 +1686,14 @@ export function HarnessStudio() {
       setPreviewStatus("error");
       setPreviewMessage("The local rendering worker stopped unexpectedly.");
       for (const pending of pendingReportRendersRef.current.values()) {
-        window.clearTimeout(pending.timeout);
         pending.reject(new Error("The local rendering worker stopped unexpectedly."));
       }
-      pendingReportRendersRef.current.clear();
     };
     return () => {
+      pdfRequestRef.current?.controller.abort();
       for (const pending of pendingReportRendersRef.current.values()) {
-        window.clearTimeout(pending.timeout);
         pending.reject(new Error("The local rendering worker was stopped."));
       }
-      pendingReportRendersRef.current.clear();
       worker.terminate();
       workerRef.current = null;
     };
@@ -2472,7 +2479,8 @@ export function HarnessStudio() {
     );
   };
 
-  const requestReportDiagram = (bom: ReturnType<typeof buildReportBom>) => {
+  const requestReportDiagram = (bom: ReturnType<typeof buildReportBom>, signal?: AbortSignal) => {
+    signal?.throwIfAborted();
     const manufacturing = manufacturingProject(project);
     const worker = workerRef.current;
     if (!worker) {
@@ -2488,25 +2496,36 @@ export function HarnessStudio() {
     reportRequestRef.current += 1;
     const requestId = `report-${reportRequestRef.current.toString()}`;
     return new Promise<string>((resolve, reject) => {
-      const timeout = window.setTimeout(() => {
+      const finish = () => {
+        window.clearTimeout(timeout);
         pendingReportRendersRef.current.delete(requestId);
+        signal?.removeEventListener("abort", cancel);
+      };
+      const cancel = () => { finish(); reject(signal?.reason); };
+      const timeout = window.setTimeout(() => {
+        finish();
         reject(new Error("The harness diagram did not finish rendering."));
       }, 180_000);
       pendingReportRendersRef.current.set(requestId, {
-        resolve,
-        reject,
-        timeout,
+        resolve: svg => { finish(); resolve(svg); },
+        reject: error => { finish(); reject(error); },
       });
-      worker.postMessage({
-        type: "render",
-        requestId,
-        assetBase: new URL(".", document.baseURI).href,
-        document: manufacturingDocument,
-        additionalComponentItems,
-        images: previewImages.filter(image => manufacturing.components.some(node => node.designator === image.designator)),
-        connectorShieldRoutes: buildConnectorShieldDiagramRoutes(manufacturing),
-        shieldStyles: buildShieldDiagramStyles(manufacturing),
-      });
+      signal?.addEventListener("abort", cancel, { once: true });
+      try {
+        worker.postMessage({
+          type: "render",
+          requestId,
+          assetBase: new URL(".", document.baseURI).href,
+          document: manufacturingDocument,
+          additionalComponentItems,
+          images: previewImages.filter(image => manufacturing.components.some(node => node.designator === image.designator)),
+          connectorShieldRoutes: buildConnectorShieldDiagramRoutes(manufacturing),
+          shieldStyles: buildShieldDiagramStyles(manufacturing),
+        });
+      } catch (error) {
+        finish();
+        reject(error);
+      }
     });
   };
 
@@ -2538,39 +2557,63 @@ export function HarnessStudio() {
     }
   };
 
-  const downloadPdfReport = async () => {
+  const cancelPdfPreviewGeneration = () => {
+    const request = pdfRequestRef.current;
+    if (!request?.preview) return;
+    pdfRequestRef.current = null;
+    request.controller.abort();
+    setPdfExporting(false);
+    setNotice("PDF preview generation cancelled.");
+  };
+
+  const generatePdfReport = async (preview = false) => {
+    if (pdfRequestRef.current || reportExporting) return;
     if (validation.errors.length) {
-      setNotice("Resolve validation errors before exporting a PDF report.");
+      const message = "Resolve validation errors before generating a PDF report.";
+      setPdfError(message);
+      setNotice(message);
       return;
     }
+    const controller = new AbortController();
+    pdfRequestRef.current = { controller, preview };
+    const { signal } = controller;
+    const options = { ...reportExportOptions };
+    setPdfError("");
     setPdfExporting(true);
-    setNotice("Rendering the native PDF harness report…");
+    setNotice("Generating PDF report…");
     try {
       const bom = buildReportBom(project);
-      const diagramSvg = await requestReportDiagram(bom);
+      const diagramSvg = await requestReportDiagram(bom, signal);
       const report = buildHarnessReportModel(project, diagramSvg, bom);
-      const { downloadHarnessPdf, pdfReportFilenameForTitle } = await import(
-        "./pdf-report"
-      );
-      const result = await downloadHarnessPdf(
-        report,
-        pdfReportFilenameForTitle(project.title),
-        reportExportOptions,
-      );
-      setNotice(
-        result.warnings.length
-          ? `PDF report downloaded. ${result.warnings.join(" ")}`
-          : "Native PDF harness report downloaded.",
-      );
+      const { generateHarnessPdf, downloadGeneratedPdf } = await import("./pdf-report");
+      signal.throwIfAborted();
+      const generated = await generateHarnessPdf(report, undefined, options);
+      if (signal.aborted) return;
+      if (preview) {
+        setPdfPreview({ generated, project, includeSchematic: shouldIncludeHarnessSchematic(options) });
+        if (reportSettingsRef.current) reportSettingsRef.current.open = false;
+        setNotice("PDF report preview ready.");
+      } else {
+        downloadGeneratedPdf(generated);
+        setNotice(`Native PDF harness report downloaded. ${generated.warnings.join(" ")}`.trim());
+      }
     } catch (error) {
-      setNotice(
-        error instanceof Error
-          ? `PDF report export failed: ${error.message}`
-          : "The PDF report could not be generated.",
-      );
+      if (signal.aborted) return;
+      const message = error instanceof Error ? `Unable to generate the PDF report. ${error.message}` : "The PDF report could not be generated.";
+      setPdfError(message);
+      setNotice(message);
     } finally {
-      setPdfExporting(false);
+      if (pdfRequestRef.current?.controller === controller) {
+        pdfRequestRef.current = null;
+        setPdfExporting(false);
+      }
     }
+  };
+
+  const returnToReportSettings = () => {
+    setPdfPreview(null);
+    const settings = reportSettingsRef.current;
+    if (settings) { settings.open = true; settings.querySelector("summary")?.focus(); }
   };
 
   const openProjectFile = async (file: File) => {
@@ -3128,7 +3171,7 @@ export function HarnessStudio() {
           </button>
           <button
             className="icon-button"
-            onClick={() => void downloadPdfReport()}
+            onClick={() => void generatePdfReport()}
             disabled={pdfExporting || reportExporting}
             aria-label={pdfExporting ? "Generating PDF report" : "Export PDF report"}
             title="Export native PDF harness report"
@@ -3139,14 +3182,27 @@ export function HarnessStudio() {
               <FileDown size={16} />
             )}
           </button>
-          <details className="tools-menu report-export-settings" onKeyDown={(event) => {
-            if (event.key === "Escape") { event.stopPropagation(); event.currentTarget.open = false; event.currentTarget.querySelector("summary")?.focus(); }
-          }}>
+          <details ref={reportSettingsRef} className="tools-menu report-export-settings"
+            onToggle={event => { if (!event.currentTarget.open) cancelPdfPreviewGeneration(); }}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                event.stopPropagation();
+                event.currentTarget.open = false;
+                event.currentTarget.querySelector("summary")?.focus();
+              }
+            }}>
             <summary className="icon-button" aria-label="Report export options" title="Options for HTML and PDF reports"><Settings2 size={16} /></summary>
             <div role="group" aria-label="Report export settings">
               <label><input type="checkbox" checked={shouldIncludeHarnessSchematic(reportExportOptions)}
                 disabled={reportExporting || pdfExporting}
                 onChange={(event) => { const includeHarnessSchematic = event.target.checked; setReportExportOptions(previous => ({ ...previous, includeHarnessSchematic })); }} />Include Harness Schematic</label>
+              {pdfExporting && <p role="status">Generating PDF report…</p>}
+              {pdfError && <p role="alert">{pdfError}</p>}
+              <div className="report-export-actions">
+                {pdfExporting && pdfRequestRef.current?.preview && <button type="button" onClick={cancelPdfPreviewGeneration}>Cancel</button>}
+                <button type="button" disabled={reportExporting || pdfExporting} onClick={() => void generatePdfReport(true)}><Eye size={14} /> Preview PDF</button>
+                <button type="button" disabled={reportExporting || pdfExporting} onClick={() => void generatePdfReport()}><FileDown size={14} /> Export PDF</button>
+              </div>
             </div>
           </details>
           <details className="tools-menu import-menu" onKeyDown={event => {
@@ -5225,6 +5281,31 @@ export function HarnessStudio() {
           })}
         />
       )}
+
+      {pdfPreview && <DocumentViewer filename={pdfPreview.generated.filename} title="PDF Report Preview"
+        downloadLabel="Download PDF" closeLabel="Close PDF report preview" testId="pdf-report-preview"
+        onClose={() => {
+          setPdfPreview(null);
+          reportSettingsRef.current?.querySelector("summary")?.focus();
+        }}
+        onDownload={() => {
+          const generated = pdfPreview.generated;
+          void import("./pdf-report").then(({ downloadGeneratedPdf }) => downloadGeneratedPdf(generated));
+        }}
+        message={<>
+          {previewStale && <div className="pdf-report-preview-notice" role="status">
+            The project or report settings have changed. This preview shows the earlier report.{" "}
+            <button type="button" onClick={() => { returnToReportSettings(); void generatePdfReport(true); }}>Regenerate preview</button>
+          </div>}
+          {pdfPreview.generated.warnings.length > 0 && <p className="pdf-report-preview-notice" role="status">
+            {pdfPreview.generated.warnings.join(" ")}
+          </p>}
+        </>}
+        footer={<footer className="project-viewer-toolbar pdf-report-preview-footer">
+          <button type="button" onClick={returnToReportSettings}>Back to Settings</button>
+        </footer>}>
+        {controls => <PdfDocumentContent source={pdfPreview.generated.blob} controls={controls} initialFit="page" downloadLabel="Download PDF" />}
+      </DocumentViewer>}
 
       {identityTargetId && identityClipboard && <PartIdentityDialog project={project} source={identityClipboard} targetId={identityTargetId}
         onClose={() => setIdentityTargetId(null)} onApply={preview => {

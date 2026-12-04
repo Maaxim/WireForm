@@ -87,11 +87,11 @@ test("viewer isolates transient interactions, traps focus, and releases resource
   assert.match(shell, /event.key === "Tab"/);
   assert.match(shell, /result.dispose\(\)/);
   assert.match(image, /setPointerCapture/); assert.match(image, /releasePointerCapture/);
-  assert.match(pdf, /task\?\.cancel\(\)/); assert.match(pdf, /task.destroy\(\)/);
+  assert.match(pdf, /task\?\.cancel\(\)/); assert.match(pdf, /task\?\.destroy\(\)/);
   assert.match(pdf, /canvas.width = 0; canvas.height = 0/);
-  assert.match(pdf, /data: bytes.slice\(\)/);
+  assert.match(pdf, /new Uint8Array\(await source\.arrayBuffer\(\)\) : source\.slice\(\)/);
   assert.match(pdf, /IntersectionObserver/);
-  assert.match(pdf, /Math.abs\(index \+ 1 - currentPage\) <= 2/);
+  assert.match(pdf, /if \(!near \|\| !host\) return/);
   assert.doesNotMatch(shell + image + pdf, /onChange:.*ProjectAttachment|writeLocalDocument|updateProject\(|serializeProject|<iframe|dangerouslySetInnerHTML/);
 });
 

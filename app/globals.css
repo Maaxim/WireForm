@@ -2867,6 +2867,7 @@ select:focus-visible {
 .project-file-viewer { width: 97vw; height: 97vh; height: 97dvh; min-width: 0; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; overflow: hidden; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--ink); box-shadow: 0 18px 70px #0008; outline: none; }
 .project-viewer-header { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-bottom: 1px solid var(--line); min-width: 0; }
 .project-viewer-header strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+.project-viewer-header small { display: block; overflow: hidden; text-overflow: ellipsis; font-weight: normal; color: var(--muted); }
 .project-file-viewer button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); padding: 7px 10px; border-radius: 4px; cursor: pointer; font-size: 12px; white-space: nowrap; }
 .project-file-viewer button:disabled { opacity: .45; cursor: default; }
 .project-viewer-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; padding: 9px 12px; border-top: 1px solid var(--line); font-size: 12px; }
@@ -2875,6 +2876,19 @@ select:focus-visible {
 .project-viewer-image-viewport img { position: absolute; left: 0; top: 0; max-width: none; max-height: none; transform-origin: 0 0; user-select: none; -webkit-user-drag: none; }
 .project-viewer-image-viewport.dragging, .project-viewer-pdf-viewport.dragging { cursor: grabbing; }
 .project-viewer-pdf-viewport { position: relative; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; background: #687078; touch-action: pan-x pan-y; cursor: grab; overflow-anchor: none; }
+.project-viewer-pdf { min-width: 0; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr) auto; }
+.project-viewer-pdf-body { display: flex; min-width: 0; min-height: 0; }
+.project-viewer-pdf-body > .project-viewer-pdf-viewport { flex: 1; }
+.project-viewer-pdf-thumbnails { flex: 0 0 min(144px, 30vw); overflow: auto; overscroll-behavior: contain; padding: 6px; border-right: 1px solid var(--line); }
+.project-viewer-pdf-thumbnails button { width: 100%; margin-bottom: 6px; flex-direction: column; padding: 6px 2px; }
+.project-viewer-pdf-thumbnails button[aria-current="page"] { background: var(--teal-soft); border-color: var(--teal); box-shadow: inset 0 0 0 1px var(--teal); }
+.project-viewer-pdf-thumb-page { position: relative; max-width: 100%; background: white; }
+.project-viewer-pdf-thumb-page > div, .project-viewer-pdf-thumb-page canvas { display: block; width: 100%; height: 100%; }
+.project-viewer-pdf-thumb-page p { position: absolute; inset: 0; margin: 0; white-space: normal; }
+.pdf-report-preview-notice { margin: 0; padding: 7px 14px; color: var(--ink); background: var(--teal-soft); font-size: 12px; }
+.pdf-report-preview-footer { justify-content: flex-end; }
+.tools-menu.report-export-settings .report-export-actions { display: flex; gap: 4px; padding-top: 4px; border-top: 1px solid var(--line); }
+.report-export-settings [role="status"], .report-export-settings [role="alert"] { margin: 4px 8px; max-width: 32ch; white-space: normal; }
 .project-viewer-pdf-document { position: relative; padding: 16px; min-height: 100%; }
 .project-viewer-pdf-page { position: relative; margin: 0 auto 16px; flex-shrink: 0; background: white; box-shadow: 0 2px 8px #0006; }
 .project-viewer-pdf-page canvas { display: block; width: 100%; height: 100%; }

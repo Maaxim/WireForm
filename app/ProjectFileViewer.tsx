@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState, type RefObject } from "react";
+import { Component, lazy, Suspense, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Download, Minus, Plus, X } from "lucide-react";
 import { createPortal } from "react-dom";
 import type { ProjectAttachment } from "./model";
@@ -39,21 +39,14 @@ export function ViewerZoomToolbar({ zoom, onZoom, onFit, onNative, onReset, chil
   </footer>;
 }
 
-export function ProjectFileViewer({ attachment, onClose, onDownload }: {
-  attachment: ProjectAttachment; onClose: () => void; onDownload: () => void;
+export function DocumentViewer({ filename, title, onClose, onDownload, downloadLabel = "Download Original File",
+  closeLabel = "Close file preview", testId = "project-file-viewer", message, footer, children }: {
+  filename: string; title?: string; onClose: () => void; onDownload: () => void;
+  downloadLabel?: string; closeLabel?: string; testId?: string; message?: ReactNode; footer?: ReactNode;
+  children: (controls: RefObject<ViewerHandle | null>) => ReactNode;
 }) {
   const dialog = useRef<HTMLElement>(null);
   const controls = useRef<ViewerHandle | null>(null);
-  const [preview, setPreview] = useState<ProjectFilePreview | null>(null);
-  const [error, setError] = useState("");
-  const [wrap, setWrap] = useState(false);
-  useEffect(() => {
-    try {
-      const result = createProjectFilePreview(attachment);
-      setPreview(result);
-      return () => result.dispose();
-    } catch (problem) { setError(problem instanceof Error ? problem.message : "Unable to preview this file."); }
-  }, [attachment]);
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
     const overflow = document.body.style.overflow;
@@ -64,7 +57,7 @@ export function ProjectFileViewer({ attachment, onClose, onDownload }: {
 
   return createPortal(<div className="project-viewer-backdrop" onMouseDown={(event) => event.stopPropagation()}>
     <section ref={dialog} className="project-file-viewer" role="dialog" aria-modal="true" tabIndex={-1}
-      aria-label={`Preview: ${attachment.filename}`} data-testid="project-file-viewer"
+      aria-label={title ?? `Preview: ${filename}`} data-testid={testId}
       onKeyDown={(event) => {
         event.stopPropagation();
         if (event.key === "Escape") { event.preventDefault(); onClose(); return; }
@@ -85,20 +78,62 @@ export function ProjectFileViewer({ attachment, onClose, onDownload }: {
           PageUp: () => handle.page?.(-1), PageDown: () => handle.page?.(1) };
         if (actions[event.key]) { event.preventDefault(); actions[event.key](); }
       }}>
-      <header className="project-viewer-header"><strong title={attachment.filename}>{attachment.filename}</strong>
-        <button onClick={onDownload}><Download size={16} /> Download Original File</button>
-        <button onClick={onClose} aria-label="Close file preview"><X size={20} /></button>
-      </header>
-      {error ? <div className="project-viewer-message" role="alert">Unable to preview this file. {error} Use Download Original File.</div>
+      <div>
+        <header className="project-viewer-header">
+          <strong title={filename}>{title ? <>{title}<small>{filename}</small></> : filename}</strong>
+          <button onClick={onDownload}><Download size={16} /> {downloadLabel}</button>
+          <button onClick={onClose} aria-label={closeLabel}><X size={20} /></button>
+        </header>
+        {message}
+      </div>
+      {children(controls)}
+      {footer}
+    </section>
+  </div>, document.body);
+}
+
+class PdfViewerErrorBoundary extends Component<{ children: ReactNode; downloadLabel: string }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  render() {
+    return this.state.failed
+      ? <div className="project-viewer-message" role="alert">Unable to open the PDF viewer. Use {this.props.downloadLabel} to open the file.</div>
+      : this.props.children;
+  }
+}
+
+export function PdfDocumentContent({ source, controls, initialFit, downloadLabel = "Download Original File" }: ViewerChildProps & {
+  source: Blob | Uint8Array<ArrayBuffer>; initialFit?: "page" | "width"; downloadLabel?: string;
+}) {
+  return <PdfViewerErrorBoundary downloadLabel={downloadLabel}>
+    <Suspense fallback={<div className="project-viewer-message" role="status">Opening PDF viewer…</div>}>
+      <ProjectFilePdfViewer source={source} controls={controls} initialFit={initialFit} downloadLabel={downloadLabel} />
+    </Suspense>
+  </PdfViewerErrorBoundary>;
+}
+
+export function ProjectFileViewer({ attachment, onClose, onDownload }: {
+  attachment: ProjectAttachment; onClose: () => void; onDownload: () => void;
+}) {
+  const [preview, setPreview] = useState<ProjectFilePreview | null>(null);
+  const [error, setError] = useState("");
+  const [wrap, setWrap] = useState(false);
+  useEffect(() => {
+    try {
+      const result = createProjectFilePreview(attachment);
+      setPreview(result);
+      return () => result.dispose();
+    } catch (problem) { setError(problem instanceof Error ? problem.message : "Unable to preview this file."); }
+  }, [attachment]);
+
+  return <DocumentViewer filename={attachment.filename} onClose={onClose} onDownload={onDownload}>
+    {(controls) => error ? <div className="project-viewer-message" role="alert">Unable to preview this file. {error} Use Download Original File.</div>
         : !preview ? <div className="project-viewer-message" role="status">Loading preview…</div>
         : preview.kind === "image" ? <ProjectFileImageViewer url={preview.url!} filename={attachment.filename} controls={controls} />
-        : preview.kind === "pdf" ? <Suspense fallback={<div className="project-viewer-message" role="status">Loading PDF viewer…</div>}>
-          <ProjectFilePdfViewer bytes={preview.bytes!} controls={controls} />
-        </Suspense>
+        : preview.kind === "pdf" ? <PdfDocumentContent source={preview.bytes!} controls={controls} />
         : preview.kind === "text" ? <>
           <div className="project-viewer-text" tabIndex={0}><pre style={{ whiteSpace: wrap ? "pre-wrap" : "pre" }}>{preview.text}</pre></div>
           <footer className="project-viewer-toolbar"><label><input type="checkbox" checked={wrap} onChange={(event) => setWrap(event.target.checked)} /> Wrap lines</label></footer>
         </> : <div className="project-viewer-message">Preview is unavailable for this file. Use Download Original File to open it in an appropriate application.</div>}
-    </section>
-  </div>, document.body);
+  </DocumentViewer>;
 }

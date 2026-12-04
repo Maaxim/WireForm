@@ -87,6 +87,11 @@ export interface PdfDownloadResult {
   warnings: string[];
 }
 
+export interface GeneratedPdfReport extends PdfDownloadResult {
+  blob: Blob;
+  filename: string;
+}
+
 const DETERMINISTIC_PDF_DATE = new Date("2000-01-01T00:00:00.000Z");
 const PDF_RASTER_IMAGE = /^data:image\/(?:jpeg|png);base64,[A-Za-z0-9+/=\s]+$/;
 const PDF_PAGE_MARGINS = [42, 54, 42, 44] as const;
@@ -1243,7 +1248,7 @@ export function pdfReportFilenameForTitle(title: string) {
   return htmlReportFilenameForTitle(title).replace(/\.html$/, ".pdf");
 }
 
-function downloadBlob(blob: Blob, filename: string) {
+export function downloadGeneratedPdf({ blob, filename }: GeneratedPdfReport) {
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
   anchor.href = url;
@@ -1256,8 +1261,8 @@ function downloadBlob(blob: Blob, filename: string) {
 
 async function loadPdfMake() {
   const [pdfModule, vfsModule] = await Promise.all([
-    import("pdfmake/build/pdfmake"),
-    import("pdfmake/build/vfs_fonts"),
+    import("pdfmake/build/pdfmake.js"),
+    import("pdfmake/build/vfs_fonts.js"),
   ]);
   const pdfMake = pdfModule.default;
   const vfs = vfsModule.default;
@@ -1265,17 +1270,16 @@ async function loadPdfMake() {
   return pdfMake;
 }
 
-export async function downloadHarnessPdf(
+export async function generateHarnessPdf(
   model: HarnessReportModel,
   filename = pdfReportFilenameForTitle(model.project.title),
   options: PdfRenderOptions = {},
-): Promise<PdfDownloadResult> {
+): Promise<GeneratedPdfReport> {
   const pdfMake = await loadPdfMake();
   const measuredOptions = { ...options, fontMetrics: options.fontMetrics ?? await createPdfReportFontMetrics(pdfMake) };
   try {
     const blob = await pdfMake.createPdf(buildHarnessPdfDocument(model, measuredOptions)).getBlob();
-    downloadBlob(blob, filename);
-    return { warnings: [] };
+    return { blob, filename, warnings: [] };
   } catch (error) {
     try {
       const fallback = buildHarnessPdfDocument(model, {
@@ -1285,14 +1289,25 @@ export async function downloadHarnessPdf(
         includeImages: false,
       });
       const blob = await pdfMake.createPdf(fallback).getBlob();
-      downloadBlob(blob, filename);
       return {
+        blob,
+        filename,
         warnings: [
-          "The diagram or an embedded image could not be rendered; the PDF was downloaded without embedded graphics.",
+          "The diagram or an embedded image could not be rendered. The PDF contains the report text without embedded graphics.",
         ],
       };
     } catch {
       throw error;
     }
   }
+}
+
+export async function downloadHarnessPdf(
+  model: HarnessReportModel,
+  filename = pdfReportFilenameForTitle(model.project.title),
+  options: PdfRenderOptions = {},
+): Promise<PdfDownloadResult> {
+  const generated = await generateHarnessPdf(model, filename, options);
+  downloadGeneratedPdf(generated);
+  return { warnings: generated.warnings };
 }

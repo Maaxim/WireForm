@@ -715,13 +715,37 @@ test("graphics fallback document omits SVG and images but keeps engineering text
   assert.match(allText(definition.content), /CONTACT-1/);
 });
 
+test("the shared PDF generator returns the complete document without downloading it", async () => {
+  const model = htmlReport.buildHarnessReportModel(projectFixture(), SAFE_SVG);
+  const generated = await pdfReport.generateHarnessPdf(model, "preview.pdf", {
+    includeHarnessSchematic: true,
+    includeImages: false,
+  });
+  assert.equal(generated.filename, "preview.pdf");
+  assert.equal(generated.blob.type, "application/pdf");
+  assert.equal(await generated.blob.slice(0, 4).text(), "%PDF");
+  assert.deepEqual(generated.warnings, []);
+  const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  const task = getDocument({ data: new Uint8Array(await generated.blob.arrayBuffer()), isEvalSupported: false });
+  try {
+    const pdf = await task.promise;
+    const pages = [];
+    for (let number = 1; number <= pdf.numPages; number++) {
+      pages.push((await (await pdf.getPage(number)).getTextContent()).items.map(item => item.str).join(" "));
+    }
+    assert.ok(pages.some(text => text.includes("Harness Schematic")));
+    assert.ok(pages.some(text => text.includes("Bill of Materials") && text.includes("Page")));
+    assert.equal(await generated.blob.slice(0, 4).text(), "%PDF");
+  } finally { await task.destroy(); }
+});
+
 test("PDF implementation lazy-loads pdfmake and consumes model BOM without aggregating", async () => {
   const source = await readFile(new URL("../app/pdf-report.ts", import.meta.url), "utf8");
   const studio = await readFile(new URL("../app/HarnessStudio.tsx", import.meta.url), "utf8");
-  assert.match(source, /import\("pdfmake\/build\/pdfmake"\)/);
+  assert.match(source, /import\("pdfmake\/build\/pdfmake\.js"\)/);
   assert.match(source, /model\.bomRows/);
   assert.doesNotMatch(source, /buildBomRows\s*\(/);
   assert.match(studio, /await import\(\s*"\.\/pdf-report"\s*\)/);
   assert.match(studio, /Export native PDF harness report/);
-  assert.match(studio, /PDF report export failed:/);
+  assert.match(studio, /Unable to generate the PDF report/);
 });
