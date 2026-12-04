@@ -6,7 +6,7 @@ import { instance } from "@viz-js/viz";
 import { loadPyodide } from "pyodide";
 import vendorManifest from "../vendor/manifest.json" with { type: "json" };
 import { WIREVIZ_DIAGRAM_TYPOGRAPHY } from "../app/wireviz-diagram-typography.ts";
-import { formatAdditionalComponentEntry } from "../app/report-additional-components.ts";
+import { formatDiagramAdditionalComponentEntry } from "../app/report-additional-components.ts";
 
 const {
   getTwistedPairAnnotationGeometry,
@@ -144,6 +144,8 @@ from wireviz.wireviz import parse as wireviz_parse
               mpn: "ZCAT2035-0930",
               qty: 1,
             },
+            { type: "Heat shrink", qty: 25, unit: "mm" },
+            { type: "Braided sleeve", qty: 0.25, unit: "m" },
           ],
         },
       },
@@ -160,7 +162,7 @@ from wireviz.wireviz import parse as wireviz_parse
 harness = wireviz_parse(WIREFORM_DOCUMENT, return_types="harness")
 harness.graph.source
 `);
-    pyodide.globals.set("wireform_format_accessory", formatAdditionalComponentEntry);
+    pyodide.globals.set("wireform_format_accessory", formatDiagramAdditionalComponentEntry);
     pyodide.runPython(WIREVIZ_DIAGRAM_TYPOGRAPHY);
     const dot = pyodide.runPython("harness.create_graph().source");
 
@@ -174,14 +176,22 @@ harness.options.mini_bom_mode = True
 harness.create_graph().source
 `);
     assert.match(miniBomDot, /Wire label, Item #[1-9]\d*, 3 pcs<\/td>/);
-    assert.match(miniBomDot, /Ferrite, Item #[1-9]\d*, 1<\/td>/);
+    assert.match(miniBomDot, /Crimp contact, Item #[1-9]\d*, 2 pcs<\/td>/);
+    assert.match(miniBomDot, /Ferrite, Item #[1-9]\d*, 1 pcs<\/td>/);
+    assert.match(miniBomDot, /Heat shrink, Item #[1-9]\d*, 25 mm<\/td>/);
+    assert.match(miniBomDot, /Braided sleeve, Item #[1-9]\d*, 0\.25 m<\/td>/);
     const reportDot = pyodide.runPython(`
-wireform_report_accessory_items = {"J1": [7], "W1": [5, None]}
+wireform_report_accessory_items = {
+    "J1": [{"itemNumber": 7, "unit": "pcs"}],
+    "W1": [{"itemNumber": 5, "unit": "pcs"}, None, None, {"itemNumber": 9, "unit": "m"}],
+}
 harness.create_graph().source
 `);
     assert.match(reportDot, /Wire label, Item #5, 3 pcs<\/td>/);
-    assert.match(reportDot, /Crimp contact, Item #7, 2<\/td>/);
-    assert.match(reportDot, /Ferrite, 1<\/td>/);
+    assert.match(reportDot, /Crimp contact, Item #7, 2 pcs<\/td>/);
+    assert.match(reportDot, /Ferrite, 1 pcs<\/td>/);
+    assert.match(reportDot, /Heat shrink, 25 mm<\/td>/);
+    assert.match(reportDot, /Braided sleeve, Item #9, 0\.25 m<\/td>/);
     assert.doesNotMatch(reportDot, / x #|Item #undefined/);
     pyodide.runPython("harness.options.mini_bom_mode = False");
 

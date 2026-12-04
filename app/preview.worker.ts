@@ -3,7 +3,10 @@ import { prepareHarnessDiagramDot } from "./diagram-annotations.ts";
 import type { ConnectorShieldDiagramRoute } from "./diagram-annotations.ts";
 import type { ShieldDiagramStyle } from "./shield-routing.ts";
 import { WIREVIZ_DIAGRAM_TYPOGRAPHY } from "./wireviz-diagram-typography.ts";
-import { formatAdditionalComponentEntry } from "./report-additional-components.ts";
+import {
+  formatDiagramAdditionalComponentEntry,
+  type ReportDiagramAccessoryItem,
+} from "./report-additional-components.ts";
 import {
   PYODIDE_VERSION,
   PYTHON_GRAPHVIZ_WHEEL_PATH,
@@ -48,7 +51,7 @@ interface RenderRequest {
   }>;
   connectorShieldRoutes?: ConnectorShieldDiagramRoute[];
   shieldStyles?: ShieldDiagramStyle[];
-  additionalComponentItemNumbers?: Record<string, Array<number | null>>;
+  additionalComponentItems?: Record<string, (ReportDiagramAccessoryItem | null)[]>;
 }
 
 let runtimePromise:
@@ -162,7 +165,7 @@ sys.modules["yaml"] = yaml_module
 
 from wireviz.wireviz import parse as wireviz_parse
 `);
-    pyodide.globals.set("wireform_format_accessory", formatAdditionalComponentEntry);
+    pyodide.globals.set("wireform_format_accessory", formatDiagramAdditionalComponentEntry);
     pyodide.runPython(WIREVIZ_DIAGRAM_TYPOGRAPHY);
 
     const viz = await instance();
@@ -192,7 +195,7 @@ self.onmessage = async (event: MessageEvent<RenderRequest>) => {
       message.images,
     );
     const pythonDocument = pyodide.toPy(previewDocument);
-    const reportItems = pyodide.toPy(message.additionalComponentItemNumbers ?? {});
+    const reportItems = pyodide.toPy(message.additionalComponentItems ?? {});
     let dot: string;
     try {
       pyodide.globals.set("WIREFORM_DOCUMENT", pythonDocument);

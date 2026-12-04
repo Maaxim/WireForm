@@ -2,13 +2,14 @@
 // Style titles and format accessory rows before Graphviz measures the labels.
 export const WIREVIZ_DIAGRAM_TYPOGRAPHY = String.raw`
 import re
+from html import escape as wireform_escape_html
 import wireviz.Harness as wireform_harness_module
 
 wireform_nested_table = wireform_harness_module.nested_html_table
 wireform_additional_rows = wireform_harness_module.get_additional_component_table
 wireform_report_accessory_items = {}
 wireform_mini_bom_entry = re.compile(
-    r'(<td align="left" balign="left">)(.*?) x #([1-9][0-9]*) \((.*?)\)(</td>)',
+    r'(<td align="left" balign="left">)(\S+)(?: (.*?))? x #([1-9][0-9]*) \((.*?)\)(</td>)',
     re.DOTALL,
 )
 
@@ -40,12 +41,18 @@ def wireform_format_additional_components(harness, component):
         ]
     for index, row in enumerate(rows[1:]):
         def reformat(match):
-            opening, amount, wireviz_item, part_type, closing = match.groups()
+            opening, quantity, explicit_unit, wireviz_item, part_type, closing = match.groups()
             if report_items is None:
-                item = int(wireviz_item)
+                item_number = int(wireviz_item)
+                # The vendored WireViz BOM assigns contiguous, one-based row IDs.
+                bom_unit = harness.bom()[item_number - 1].get("unit")
             else:
                 item = report_items[index] if index < len(report_items) else None
-            return opening + wireform_format_accessory(part_type, amount, "", item) + closing
+                item_number = item["itemNumber"] if item else None
+                bom_unit = item["unit"] if item else None
+            escaped_unit = wireform_escape_html(bom_unit, quote=False) if bom_unit else ""
+            label = wireform_format_accessory(part_type, quantity, explicit_unit, item_number, escaped_unit)
+            return opening + label + closing
 
         rows[index + 1] = wireform_mini_bom_entry.sub(reformat, row, count=1)
     return rows

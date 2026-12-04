@@ -15,6 +15,22 @@ export function formatAdditionalComponentEntry(
   return [type.trim(), item, amount].filter(Boolean).join(", ");
 }
 
+export function formatDiagramAdditionalComponentEntry(
+  type: string,
+  quantity: number | string,
+  unit?: string,
+  itemNumber?: number,
+  bomUnit?: string,
+) {
+  const resolvedUnit = bomUnit?.trim() || unit?.trim() || (Number.isFinite(Number(quantity)) ? "pcs" : "");
+  return formatAdditionalComponentEntry(type, quantity, resolvedUnit, itemNumber);
+}
+
+export interface ReportDiagramAccessoryItem {
+  itemNumber: number;
+  unit: string;
+}
+
 export interface ReportAdditionalComponentEntry {
   type: string;
   calculatedQuantity: number | string;
@@ -34,7 +50,7 @@ export function reportDiagramAccessoryItems(
   components: Record<string, Record<string, unknown>>,
   bom: ReturnType<typeof buildReportBom>,
 ) {
-  const items = new Map<string, (number | null)[]>();
+  const items = new Map<string, (ReportDiagramAccessoryItem | null)[]>();
   for (const [designator, component] of Object.entries(components)) {
     if (!Array.isArray(component.additional_components)) continue;
     items.set(designator, component.additional_components.map((value: unknown) => {
@@ -42,7 +58,10 @@ export function reportDiagramAccessoryItems(
       if (!part || !value || typeof value !== "object") return null;
       const unit = "unit" in value && typeof value.unit === "string" ? value.unit : undefined;
       if ("qty" in value && typeof value.qty === "number" && value.qty <= 0) return null;
-      return bom.additionalComponentItemNumber({ ...part, unit }) ?? null;
+      const itemNumber = bom.additionalComponentItemNumber({ ...part, unit });
+      return itemNumber === undefined
+        ? null
+        : { itemNumber, unit: bom.rows[itemNumber - 1].unit };
     }));
   }
   return Object.fromEntries(items);

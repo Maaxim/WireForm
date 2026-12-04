@@ -2,11 +2,11 @@ import type { HarnessProject } from "./model.ts";
 import type { PurchasedAssemblyClassification } from "./purchased-assemblies.ts";
 import { compactColumn, contentColumn, flexColumn } from "./report-table-layout.ts";
 import { formatApprovedAlternatives } from "./approved-alternatives.ts";
-import { naturalCompare } from "./bom.ts";
+import { naturalCompare, type BomRow } from "./bom.ts";
 import { wrapPdfCellText } from "./report-table-layout.ts";
 import type { HarnessSchematicScene, SchematicSceneEntity } from "./schematic-scene.ts";
 import { serializeSchematicPrimitive } from "./schematic-scene.ts";
-import { formatAdditionalComponentEntry, type ReportAdditionalComponentEntry } from "./report-additional-components.ts";
+import { formatDiagramAdditionalComponentEntry, type ReportAdditionalComponentEntry } from "./report-additional-components.ts";
 
 export interface ReportPurchasedAssembly {
   designator: string; manufacturer: string; mpn: string; description: string;
@@ -39,7 +39,7 @@ export const PURCHASED_ASSEMBLY_COLUMNS = [
 export function addPurchasedAssemblyCallouts(scene: HarnessSchematicScene, rows: ReportPurchasedAssembly[], accessories: {
   designator: string;
   additionalComponents: (ReportAdditionalComponentEntry & { mpn: string })[];
-}[]) {
+}[], bomRows: readonly BomRow[]) {
   if (!rows.length) return scene;
   let y = scene.bounds.maxY + 24;
   const x = scene.bounds.minX + 20, width = 480;
@@ -50,7 +50,8 @@ export function addPurchasedAssemblyCallouts(scene: HarnessSchematicScene, rows:
       `Length: ${row.length || "Not specified"} · Included Connectors: ${row.includedConnectors}`,
       ...accessories.filter(group => owners.includes(group.designator)).flatMap(group => group.additionalComponents.map(part => {
         const partNumber = part.mpn ? ` (${part.mpn})` : "";
-        const entry = formatAdditionalComponentEntry(part.type, part.calculatedQuantity, part.unit, part.bomItemNumber);
+        const bomUnit = part.bomItemNumber === undefined ? undefined : bomRows[part.bomItemNumber - 1]?.unit;
+        const entry = formatDiagramAdditionalComponentEntry(part.type, part.calculatedQuantity, part.unit, part.bomItemNumber, bomUnit);
         return `External accessory on ${group.designator}${partNumber}: ${entry}`;
       }))]
       .filter(Boolean).flatMap(line => wrapPdfCellText(line, width - 24, 12));

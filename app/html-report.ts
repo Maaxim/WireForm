@@ -920,7 +920,9 @@ export function buildHarnessReportModel(
       additionalComponents: additionalComponents.map(part => ({ ...part, placement: part.notes })) })),
   ].filter(group => group.additionalComponents.length);
   const purchasedAssemblies = buildPurchasedAssemblyReport(project, classification);
-  const schematic = addPurchasedAssemblyCallouts(buildHarnessSchematicScene(manufacturing), purchasedAssemblies, accessoryGroups);
+  const schematic = addPurchasedAssemblyCallouts(
+    buildHarnessSchematicScene(manufacturing), purchasedAssemblies, accessoryGroups, bom.rows,
+  );
   const manufacturingDiagram = prepareHarnessDiagramSvg(manufacturing, diagramSvg);
   return {
     ...(classification.assemblies.length ? { purchasedAssemblies, assemblyAccessories: accessoryGroups } : {}),

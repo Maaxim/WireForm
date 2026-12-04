@@ -2481,7 +2481,7 @@ export function HarnessStudio() {
       );
     }
     const manufacturingDocument = buildManufacturingWireVizDocument(project);
-    const additionalComponentItemNumbers = reportDiagramAccessoryItems(
+    const additionalComponentItems = reportDiagramAccessoryItems(
       { ...manufacturingDocument.connectors, ...manufacturingDocument.cables },
       bom,
     );
@@ -2502,7 +2502,7 @@ export function HarnessStudio() {
         requestId,
         assetBase: new URL(".", document.baseURI).href,
         document: manufacturingDocument,
-        additionalComponentItemNumbers,
+        additionalComponentItems,
         images: previewImages.filter(image => manufacturing.components.some(node => node.designator === image.designator)),
         connectorShieldRoutes: buildConnectorShieldDiagramRoutes(manufacturing),
         shieldStyles: buildShieldDiagramStyles(manufacturing),
