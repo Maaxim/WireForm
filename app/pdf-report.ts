@@ -26,7 +26,10 @@ import {
   type ReportTermination,
   type ReportTwistedPair,
 } from "./html-report.ts";
-import type { ReportConnectionMappingRow } from "./connection-mapping.ts";
+import {
+  CONNECTION_MAPPING_TWISTED_PAIR_COLUMN,
+  type ReportConnectionMappingRow,
+} from "./connection-mapping.ts";
 import { PURCHASED_ASSEMBLY_COLUMNS } from "./purchased-assembly-report.ts";
 import { renderSchematicSvg, SCHEMATIC_LOCATION_NOTE, type HarnessSchematicScene, type PlacedSchematicAnnotation } from "./schematic-scene.ts";
 import type { Bounds } from "./workspace-bounds.ts";
@@ -710,11 +713,7 @@ const CONNECTION_MAPPING_COLUMNS: Array<
     cell: (row) => pdfConnectionMappingConductorCell(row),
     layout: flexColumn({ flexWeight: 2, visualWidth: 31 }),
   },
-  {
-    heading: "TP",
-    value: (row) => row.twistedPair?.designator ?? "",
-    layout: contentColumn(),
-  },
+  CONNECTION_MAPPING_TWISTED_PAIR_COLUMN,
   {
     heading: "To",
     value: (row) => row.to.connectorDesignator,

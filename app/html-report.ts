@@ -52,6 +52,7 @@ import {
 } from "./pin-labels.ts";
 import {
   buildConnectionMappingRows,
+  CONNECTION_MAPPING_TWISTED_PAIR_COLUMN,
   type ReportConnectionMappingRow,
 } from "./connection-mapping.ts";
 import {
@@ -1492,11 +1493,7 @@ export function renderHarnessReportHtml(model: HarnessReportModel, options: Repo
         }</span>`,
       layout: flexColumn({ flexWeight: 2 }),
     },
-    {
-      heading: "Twisted Pair",
-      value: (row) => row.twistedPair?.designator ?? "",
-      layout: contentColumn(),
-    },
+    CONNECTION_MAPPING_TWISTED_PAIR_COLUMN,
     {
       heading: "To Connector",
       value: (row) => row.to.connectorDesignator,

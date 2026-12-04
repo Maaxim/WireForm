@@ -129,7 +129,7 @@ function findConnectionMappingTable(definition) {
       item &&
       typeof item === "object" &&
       item.table?.body?.[0]?.map((cell) => cell.text).join("|") ===
-        "From|Pin|Wire / Conductor|TP|To|Pin"
+        "From|Pin|Wire / Conductor|Twisted Pair|To|Pin"
     ) {
       result = item;
     }
@@ -244,16 +244,15 @@ test("shared report model feeds HTML directly after the diagram with six fixed c
   const html = htmlReport.renderHarnessReportHtml(report);
   assert.ok(html.indexOf('id="diagram"') < html.indexOf('id="connection-mapping"'));
   assert.ok(html.indexOf('id="connection-mapping"') < html.indexOf('id="connectors"'));
-  for (const heading of [
+  const mappingSection = html.split('id="connection-mapping"')[1].split("</section>")[0];
+  assert.deepEqual([...mappingSection.matchAll(/<th\b[^>]*>([^<]*)<\/th>/g)].map((match) => match[1]), [
     "From Connector",
     "From Pin",
     "Wire / Conductor",
     "Twisted Pair",
     "To Connector",
     "To Pin",
-  ]) {
-    assert.match(html, new RegExp(`>${heading}<`));
-  }
+  ]);
   assert.match(html, /B1 \/ cond\. 1 · PAIR_H · BUWH/);
   assert.match(html, /W1 · CAN_H · BU/);
   assert.match(html, />TP2</);

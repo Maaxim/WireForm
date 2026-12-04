@@ -5,6 +5,7 @@ import {
   type ResolvedPhysicalConductor,
 } from "./connection-topology.ts";
 import type { HarnessProject } from "./model.ts";
+import { contentColumn } from "./report-table-layout.ts";
 
 export type ConnectionMappingEndpointStatus = ConnectionEndpointStatus;
 export type ReportConnectionMappingEndpoint = ResolvedConnectionEndpoint;
@@ -20,6 +21,12 @@ export interface ReportConnectionMappingRow {
   twistedPair?: { id: string; designator: string };
   to: ReportConnectionMappingEndpoint;
 }
+
+export const CONNECTION_MAPPING_TWISTED_PAIR_COLUMN = {
+  heading: "Twisted Pair",
+  value: (row: ReportConnectionMappingRow) => row.twistedPair?.designator ?? "",
+  layout: contentColumn(),
+};
 
 /** Adds report display text to the shared resolved physical connections. */
 export function buildConnectionMappingRows(
