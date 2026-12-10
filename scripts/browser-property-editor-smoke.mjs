@@ -85,7 +85,10 @@ try {
   await command("Emulation.setDeviceMetricsOverride", { width: 1700, height: 1050, deviceScaleFactor: 1, mobile: false });
   await command("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: output });
   await saved(); await evaluate("window.confirm=()=>true");
-  if (process.argv.includes("--revision-history")) {
+  if (process.argv.includes("--bom-comments")) {
+    const { runBomCommentsChecks } = await import("./browser-bom-comments-smoke.mjs");
+    await runBomCommentsChecks({ command, evaluate, click, load, saved, readProject, waitFor, setValue, openEditor, tab, begin, save, key, flush, output, exceptions });
+  } else if (process.argv.includes("--revision-history")) {
     const { runRevisionHistoryChecks } = await import("./browser-revision-history-smoke.mjs");
     await runRevisionHistoryChecks({ command, evaluate, click, load, saved, readProject, waitFor, setValue, flush, output, exceptions });
   } else if (process.argv.includes("--per-connector")) {
@@ -209,7 +212,7 @@ try {
   assert.ok(await evaluate(`document.querySelectorAll('tr[data-property-row]').length`) < 50, "only visible rows mounted");
   await evaluate(`document.querySelector('.property-editor-table td[data-property]').focus()`); await key("End", "End", 2);
   assert.equal(await evaluate(`document.activeElement.dataset.componentId`), "large-99");
-  assert.equal(await evaluate(`document.activeElement.dataset.property`), "twistedPair");
+  assert.equal(await evaluate(`document.activeElement.dataset.property`), "comments");
   await setValue('[aria-label="Filter column"]', "parent"); await setValue('[aria-label="Filter value"]', "value:W100");
   await begin("large-99", "label", "large-99-c-11"); await setValue('.property-cell-editor [aria-label="Cell value"]', "LAST-CONDUCTOR"); await save();
   const screenshot = await command("Page.captureScreenshot", { format: "png" }); await writeFile(join(output, "property-editor.png"), Buffer.from(screenshot.data, "base64"));

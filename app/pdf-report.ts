@@ -6,14 +6,11 @@ import type {
 } from "pdfmake/interfaces";
 import { createPdfReportFontMetrics } from "./pdf-font-metrics.ts";
 import {
-  formatBomQuantity,
   sortBomRows,
   type BomApprovedAlternative,
-  type BomRow,
 } from "./bom.ts";
-import { formatApprovedAlternatives } from "./approved-alternatives.ts";
 import {
-  formatReportDesignators,
+  REPORT_BOM_COLUMNS,
   htmlReportFilenameForTitle,
   type HarnessReportModel,
   type ReportCable,
@@ -913,63 +910,6 @@ const TERMINATION_COLUMNS: Array<PdfColumn<ReportTermination>> = [
   },
 ];
 
-const BOM_COLUMNS: Array<PdfColumn<BomRow>> = [
-  {
-    heading: "Item",
-    value: (_row, index) => index + 1,
-    numeric: true,
-    layout: compactColumn(),
-  },
-  {
-    heading: "Category",
-    value: (row) => row.category,
-    layout: contentColumn(),
-  },
-  {
-    heading: "Manufacturer",
-    value: (row) => row.manufacturer,
-    optional: true,
-    layout: contentColumn(),
-  },
-  {
-    heading: "MPN",
-    value: (row) => row.mpn,
-    optional: true,
-    layout: contentColumn(),
-  },
-  {
-    heading: "Description",
-    value: (row) => row.description,
-    optional: true,
-    layout: flexColumn({ flexWeight: 2 }),
-  },
-  {
-    heading: "Qty",
-    value: (row) => formatBomQuantity(row.quantity),
-    numeric: true,
-    layout: compactColumn(),
-  },
-  { heading: "Unit", value: (row) => row.unit, layout: compactColumn() },
-  {
-    heading: "Designators",
-    value: (row) => formatReportDesignators(row.designators),
-    optional: true,
-    layout: flexColumn(),
-  },
-  {
-    heading: "Approved alternatives",
-    value: (row) => formatApprovedAlternatives(row.approvedAlternatives),
-    optional: true,
-    layout: flexColumn(),
-  },
-  {
-    heading: "Notes",
-    value: (row) => row.notes,
-    optional: true,
-    layout: flexColumn(),
-  },
-];
-
 function reportIntroduction(model: HarnessReportModel, context: PdfTableContext, options: PdfRenderOptions): Content[] {
   const title = clean(model.project.title) || "Untitled Harness";
   const showHistory = shouldIncludeRevisionHistory(options) && model.revisionHistory.length > 0;
@@ -1200,7 +1140,7 @@ export function buildHarnessPdfDocument(
 
   content.push(heading("Bill of Materials", "before"));
   content.push(
-    table(sortBomRows(model.bomRows), BOM_COLUMNS, "No BOM items are defined.", landscape),
+    table(sortBomRows(model.bomRows), REPORT_BOM_COLUMNS, "No BOM items are defined.", landscape),
   );
 
   if (model.project.notes.trim()) {

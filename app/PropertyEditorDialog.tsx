@@ -25,7 +25,7 @@ interface Props {
   onCopyIdentity: (componentId: string) => void;
 }
 interface EditingCell { row: PropertyRow; column: PropertyColumn; value: string; x: number; y: number }
-const categoryTitle = (value: string) => value.charAt(0).toUpperCase() + value.slice(1);
+const categoryTitle = (value: PropertyCategory) => value === "bom-parts" ? "BOM Parts" : value.charAt(0).toUpperCase() + value.slice(1);
 
 export function PropertyEditorDialog(props: Props) {
   const [category, setCategory] = useState<PropertyCategory>("connectors");
@@ -220,6 +220,7 @@ export function PropertyEditorDialog(props: Props) {
                 return <td key={column.id} ref={(element) => { const key = cellId(row.key, index); if (element) cellRefs.current.set(key, element); else cellRefs.current.delete(key); }}
                   role="gridcell" tabIndex={activeRow === range.start + offset && activeColumn === index ? 0 : -1}
                   data-property={column.id} data-component-id={row.component.id} data-conductor-id={row.ref.conductorId}
+                  data-part-kind={row.ref.part?.kind}
                   aria-readonly={readOnly} aria-invalid={Boolean(issue)} title={[display, column.help, readOnly ? "Read-only" : "Double-click or press Enter to edit", issue].filter(Boolean).join("\n")}
                   className={`${readOnly ? "readonly" : "editable"}${issue ? " invalid" : ""}${selection?.key === row.key && activeColumn === index ? " selected" : ""}`}
                   onFocus={() => { if (!editing) setSelection({ key: row.key, column: index }); }}
@@ -267,7 +268,7 @@ export function PropertyEditorDialog(props: Props) {
             event.preventDefault(); if (commit()) focusCell(activeRow, activeColumn);
           }
         }}>
-        <strong>{editing.row.component.designator}{editing.row.conductorIndex !== undefined ? ` / cond. ${editing.row.conductorIndex + 1}` : ""} · {editing.column.title}</strong>
+        <strong>{propertyRowLabel(editing.row)} · {editing.column.title}</strong>
         {editing.column.editor === "color" ? <WireColorEditor code={editing.value} onChange={(value) => setEditing({ ...editing, value })} />
           : editing.column.editor === "multiline" ? <textarea autoFocus aria-label="Cell value" rows={6} value={editing.value} onChange={(event) => setEditing({ ...editing, value: event.target.value })} />
           : editing.column.editor === "length" ? <LengthValueEditor value={editing.value} onChange={(value) => setEditing({ ...editing, value })} />

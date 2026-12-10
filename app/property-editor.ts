@@ -1,18 +1,19 @@
 import { naturalCompare } from "./bom.ts";
 import { getBundleConductorLengthOverride, getEffectiveBundleConductorLength, withBundleConductorLengthOverride } from "./bundle-conductors.ts";
 import { parseLengthMeters } from "./length.ts";
-import { CABLE_KINDS, CONNECTOR_KINDS, type HarnessComponent, type HarnessProject } from "./model.ts";
+import { CABLE_KINDS, CONNECTOR_KINDS, MAX_PART_COMMENTS_LENGTH, type HarnessComponent, type HarnessProject } from "./model.ts";
+import { buildCommentParts, resolveCommentPart, setPartComments, type CommentPart, type CommentPartRef } from "./property-comment-parts.ts";
 import { findTwistedPairForBundleConductor, findTwistedPairForWire } from "./twisted-pair.ts";
 import { getWireColorDisplay, parseWireColor } from "./wire-colors.ts";
 import { parseWireSize, validateWireSize } from "./wire-size.ts";
 import { getConductorInsulationThickness, INSULATION_THICKNESS_HELP } from "./insulation-thickness.ts";
 import { formatNumericProperty, parseOptionalNonNegativeNumberInput, validateOptionalNonNegativeNumberInput } from "./numeric-property.ts";
 
-export const PROPERTY_CATEGORIES = ["connectors", "cables", "bundles", "conductors"] as const;
+export const PROPERTY_CATEGORIES = ["connectors", "cables", "bundles", "conductors", "bom-parts"] as const;
 export type PropertyCategory = typeof PROPERTY_CATEGORIES[number];
-export interface PropertyRowRef { category: PropertyCategory; componentId: string; conductorId?: string }
+export interface PropertyRowRef { category: PropertyCategory; componentId: string; conductorId?: string; part?: CommentPartRef }
 export interface PropertyRow {
-  key: string; ref: PropertyRowRef; component: HarnessComponent; conductorIndex?: number; twistedPair: string;
+  key: string; ref: PropertyRowRef; component: HarnessComponent; conductorIndex?: number; twistedPair: string; part?: CommentPart;
 }
 export type PropertyEditorType = "text" | "multiline" | "length" | "gauge" | "number" | "color" | "readonly";
 export interface PropertyColumn {
@@ -30,7 +31,11 @@ export interface PropertyColumn {
 export interface PropertyEdit { target: PropertyRowRef; propertyId: string; newValue: string }
 
 export function propertyRowKey(ref: PropertyRowRef) {
-  return JSON.stringify([ref.category, ref.componentId, ref.conductorId ?? null]);
+  return JSON.stringify([ref.category, ref.componentId, ref.conductorId ?? null, ...(ref.part ? [ref.part.kind, ref.part.id] : [])]);
+}
+function partRow(part: CommentPart): PropertyRow {
+  const ref = { category: "bom-parts" as const, componentId: part.component.id, part: part.ref };
+  return { key: propertyRowKey(ref), ref, component: part.component, twistedPair: "", part };
 }
 function matchesCategory(component: HarnessComponent, category: PropertyCategory) {
   return category === "connectors" ? CONNECTOR_KINDS.includes(component.kind)
@@ -49,6 +54,7 @@ function rowFor(project: HarnessProject, component: HarnessComponent, ref: Prope
 
 /** Derived references only; never clones project data or processes attachments. */
 export function buildPropertyRows(project: HarnessProject, category: PropertyCategory): PropertyRow[] {
+  if (category === "bom-parts") return buildCommentParts(project).map(partRow);
   return project.components.filter((component) => matchesCategory(component, category)).flatMap((component) => {
     const refs = category === "conductors" ? component.conductorIds.slice(0, component.wireCount)
       .map((conductorId) => ({ category, componentId: component.id, conductorId })) : [{ category, componentId: component.id }];
@@ -57,6 +63,11 @@ export function buildPropertyRows(project: HarnessProject, category: PropertyCat
 }
 export function resolvePropertyRow(project: HarnessProject, ref: PropertyRowRef) {
   const component = project.components.find((component) => component.id === ref.componentId);
+  if (ref.category === "bom-parts") {
+    const part = component && ref.part && resolveCommentPart(project, component, ref.part);
+    return part ? partRow(part) : undefined;
+  }
+  if (ref.part) return undefined;
   return component ? rowFor(project, component, ref) : undefined;
 }
 
@@ -91,7 +102,19 @@ const length: PropertyColumn = { id: "length", title: "Length", editor: "length"
     } else component.length = value;
   },
   compare: (left, right) => (parseLengthMeters(String(length.get(left))) ?? -1) - (parseLengthMeters(String(length.get(right))) ?? -1) };
-const metadata = () => [textColumn("manufacturer", "Manufacturer"), textColumn("mpn", "MPN"), textColumn("name", "Description"), textColumn("notes", "Notes", true)];
+const comments: PropertyColumn = {
+  id: "comments", title: "Comments", editor: "multiline", sizing: "flex",
+  get: row => (row.part ? row.part.record.comments : row.component.comments) ?? "",
+  normalize: value => value.trim() ? value : "",
+  validate: maxText(MAX_PART_COMMENTS_LENGTH),
+  readOnly: row => row.ref.category === "conductors" && (row.component.kind !== "wire" || row.component.wireCount !== 1),
+  set: (component, value, row) => {
+    if (row.part) setPartComments(row.part, value);
+    else if (value) component.comments = value;
+    else delete component.comments;
+  },
+};
+const metadata = () => [textColumn("manufacturer", "Manufacturer"), textColumn("mpn", "MPN"), textColumn("name", "Description"), textColumn("notes", "Notes", true), comments];
 const insulation: PropertyColumn = {
   id: "insulationThicknessMm", title: "Insulation Thickness (mm)", editor: "number", sizing: "compact", help: INSULATION_THICKNESS_HELP,
   get: (row) => (row.ref.category === "conductors" ? getConductorInsulationThickness(row.component, row.ref) : row.component.insulationThicknessMm) ?? "",
@@ -107,6 +130,12 @@ const insulation: PropertyColumn = {
   },
 };
 export function propertyColumns(category: PropertyCategory): readonly PropertyColumn[] {
+  if (category === "bom-parts") return [
+    { ...designator, get: row => row.part!.reference },
+    { id: "part", title: "Part", editor: "readonly", sizing: "content", get: row => row.part!.label },
+    { id: "mpn", title: "MPN", editor: "readonly", sizing: "content", get: row => row.part!.mpn },
+    comments,
+  ];
   if (category === "connectors") return [designator, ...metadata(),
     { id: "pinCount", title: "Pin count", editor: "readonly", sizing: "compact", get: (row) => row.component.pinCount },
     { id: "kind", title: "Connector type", editor: "readonly", sizing: "content", get: (row) => row.component.kind }];
@@ -129,6 +158,7 @@ export function propertyColumns(category: PropertyCategory): readonly PropertyCo
       ? getBundleConductorLengthOverride(row.component, row.ref.conductorId!) !== undefined ? "Override" : "Default"
       : row.component.kind === "cable" ? "Cable" : "Wire" },
     { id: "twistedPair", title: "Twisted pair", editor: "readonly", sizing: "content", get: (row) => row.twistedPair },
+    comments,
   ];
 }
 

@@ -3033,6 +3033,10 @@ select:focus-visible {
 .property-bulk-modal > header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 18px; border-bottom: 1px solid var(--line); }
 .property-bulk-modal h3 { margin: 0; font-size: 17px; }
 .property-bulk-modal > header > span { color: var(--muted); }
+.property-bulk-modal.bom-preview-modal { width: 97vw; }
+.bom-preview-table [data-sizing="compact"] { width: 1%; white-space: nowrap; }
+.bom-preview-table [data-sizing="content"] { width: 1%; }
+.bom-preview-table td:last-child { min-width: 20ch; }
 .property-bulk-body { overflow: auto; padding: 16px 18px; min-height: 0; }
 .property-bulk-field { display: grid; gap: 8px; min-width: 0; padding: 12px 0; border-bottom: 1px solid var(--line); }
 .property-bulk-controls { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(0, 2fr); align-items: start; gap: 12px; min-width: 0; }

@@ -169,7 +169,10 @@ test("shared gauge parser extraction preserves Onshape CSV output and physical i
 
 test("keyboard Tab skips protected cells; virtualization limits mounted rows", () => {
   const project = fixture(), rows = buildPropertyRows(project, "connectors"), columns = propertyColumns("connectors");
-  const next = nextEditablePropertyCell(rows, columns, { row: 0, column: 4 }, 1);
+  const commentsColumn = columns.findIndex(column => column.id === "comments");
+  assert.deepEqual(nextEditablePropertyCell(rows, columns, { row: 0, column: commentsColumn - 1 }, 1),
+    { row: 0, column: commentsColumn });
+  const next = nextEditablePropertyCell(rows, columns, { row: 0, column: commentsColumn }, 1);
   assert.deepEqual(next, { row: 1, column: 1 });
   assert.equal(propertyIsReadOnly(columns[0], rows[0]), true);
   for (const scroll of [0, 10000, 41900]) { const range = propertyVisibleRange(1000, scroll, 600); assert.ok(range.end - range.start <= 27); assert.ok(range.start >= 0 && range.end <= 1000); }

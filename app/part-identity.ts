@@ -33,7 +33,7 @@ export const PART_IDENTITY_FIELDS = {
   name: "identity", pinCount: "identity", wireCount: "identity", pinLabels: "identity",
   wireLabels: "identity", colors: "identity", gauge: "identity", insulationThicknessMm: "identity",
   length: "identity", shield: "identity", shieldColor: "identity", loops: "identity",
-  manufacturer: "identity", mpn: "identity", supplier: "identity", spn: "identity", notes: "identity",
+  manufacturer: "identity", mpn: "identity", supplier: "identity", spn: "identity", notes: "identity", comments: "identity",
   photo: "identity", additionalComponents: "children", approvedAlternatives: "children",
   shieldTerminations: "shields",
   procurementType: "instance", purchasedAssembly: "instance",
@@ -46,6 +46,7 @@ export interface PartIdentitySnapshot {
   sourceDesignator: string;
   projectId: string;
   identity: PartConfiguration;
+  assemblyComments?: string;
   /** Connector pin/shield port, or wire ordinal + physical left/right side. */
   terminations: Record<string, WireTermination | undefined>;
   localPairs: TwistedPair[];
@@ -113,6 +114,7 @@ export function extractPartIdentity(project: HarnessProject, componentId: string
   return {
     componentType: component.kind, sourceId: component.id, sourceDesignator: component.designator,
     projectId: project.projectId, identity: configuration(component), terminations,
+    ...(component.purchasedAssembly ? { assemblyComments: component.purchasedAssembly.comments ?? "" } : {}),
     localPairs: structuredClone(project.twistedPairs.filter(pair => component.kind === "bundle" && pair.members.length === 2 &&
       pair.members.every(member => member.kind === "bundle-conductor" && member.bundleId === component.id))),
     issues,
@@ -192,6 +194,10 @@ function proposeTarget(project: HarnessProject, source: PartIdentitySnapshot, ta
     if (identity.shield) for (const side of ["left", "right"]) sourceToTargetPort.set(`shield/${side}`, `shield/${side}`);
   }
   next.additionalComponents = copyChildren(identity.additionalComponents, target.additionalComponents, createAdditionalComponentId);
+  if (next.purchasedAssembly && source.assemblyComments !== undefined) {
+    if (source.assemblyComments) next.purchasedAssembly.comments = source.assemblyComments;
+    else delete next.purchasedAssembly.comments;
+  }
   next.approvedAlternatives = copyChildren(identity.approvedAlternatives, target.approvedAlternatives, createApprovedPartAlternativeId);
   const reverse = new Map([...sourceToTargetPort].map(([a, b]) => [b, a]));
   const targetKeys = new Set<string>();
@@ -288,6 +294,10 @@ export function previewPartIdentity(project: HarnessProject, source: PartIdentit
       const before = semanticField(key, target), after = semanticField(key, next);
       if (!equal(before, after)) preview.changes.push({ targetId, designator: target.designator,
         property: FIELD_TITLES[key] ?? key.replace(/([A-Z])/g, " $1").replace(/^./, s => s.toUpperCase()), before, after });
+    }
+    if (target.purchasedAssembly?.comments !== next.purchasedAssembly?.comments) {
+      preview.changes.push({ targetId, designator: target.designator, property: "Assembly comments",
+        before: target.purchasedAssembly?.comments, after: next.purchasedAssembly?.comments });
     }
     for (const link of links) {
       if (!ownPorts(link, targetId).length) continue;

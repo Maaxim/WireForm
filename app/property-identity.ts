@@ -5,6 +5,7 @@ import { propertyRowKey, resolvePropertyRow, type PropertyCategory, type Propert
 /** Conductors represent whole parts only for a single-conductor standalone wire. */
 export function propertyIdentityComponent(row: PropertyRow): HarnessComponent | undefined {
   const component = row.component;
+  if (row.ref.category === "bom-parts") return undefined;
   if (!supportsPartIdentity(component.kind)) return undefined;
   if (row.ref.category === "conductors") return component.kind === "wire" && component.wireCount === 1 && row.conductorIndex === 0 ? component : undefined;
   return component;
@@ -27,6 +28,7 @@ export function propertyIdentityScope(project: HarnessProject, category: Propert
   const visibleCount = refs.filter(ref => visibleKeys.has(propertyRowKey(ref))).length;
   const result: PropertyIdentityScope = { category, selected: refs, selectedCount: refs.length, visibleCount,
     hiddenCount: refs.length - visibleCount, sourceExcluded: false, targetIds: [], canApply: false, reason: "" };
+  if (category === "bom-parts") { result.reason = "Select whole components to apply their part identities."; return result; }
   const type = identityTypeForCategory(category);
   if (!source) { result.reason = `Copy a ${type === "wire" ? "standalone wire" : type} identity first.`; return result; }
   if (source.projectId !== project.projectId) { result.reason = "Copy an identity in the current project first."; return result; }

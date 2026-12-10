@@ -32,6 +32,7 @@ import {
 } from "./connector-shields.ts";
 import {
   compactWireTermination,
+  hasTerminationPartDetails,
   isPhysicalTerminationLink,
 } from "./termination.ts";
 import {
@@ -652,7 +653,8 @@ function buildTerminations(project: HarnessProject): ReportTermination[] {
         context.connector,
         context.connectorPortId,
       );
-      if (!linkTermination && !shieldTermination) return [];
+      if (!shieldTermination && !linkTermination?.stripLength && !linkTermination?.tooling && !linkTermination?.notes &&
+        !hasTerminationPartDetails(linkTermination?.contact) && !hasTerminationPartDetails(linkTermination?.seal)) return [];
       return [
         {
           connector: context.connector.designator,
@@ -1463,6 +1465,60 @@ ${scene.diagnostics.length ? `<h3>Schematic Diagnostics</h3><ul>${scene.diagnost
 </section>`;
 }
 
+export const REPORT_BOM_COLUMNS: Array<TableColumn<BomRow>> = [
+  {
+    heading: "Item",
+    value: (_row, index) => index + 1,
+    numeric: true,
+    layout: compactColumn(),
+  },
+  { heading: "Category", value: (row) => row.category, layout: contentColumn() },
+  {
+    heading: "Manufacturer",
+    value: (row) => row.manufacturer,
+    optional: true,
+    layout: contentColumn(),
+  },
+  {
+    heading: "MPN",
+    value: (row) => row.mpn,
+    optional: true,
+    layout: contentColumn(),
+  },
+  {
+    heading: "Description",
+    value: (row) => row.description,
+    optional: true,
+    layout: flexColumn({ flexWeight: 2 }),
+  },
+  {
+    heading: "Qty",
+    value: (row) => formatBomQuantity(row.quantity),
+    numeric: true,
+    layout: compactColumn(),
+  },
+  { heading: "Unit", value: (row) => row.unit, layout: compactColumn() },
+  {
+    heading: "Designators",
+    value: (row) => formatReportDesignators(row.designators),
+    optional: true,
+    layout: flexColumn(),
+  },
+  {
+    heading: "Approved alternatives",
+    value: (row) => formatApprovedAlternatives(row.approvedAlternatives),
+    optional: true,
+    layout: flexColumn(),
+  },
+  {
+    heading: "Notes",
+    value: (row) => row.notes,
+    optional: true,
+    layout: flexColumn(),
+  },
+  { heading: "Comments", value: (row) => row.comments ?? "", optional: true, layout: flexColumn({ flexWeight: 2 }) },
+];
+
 export function renderHarnessReportHtml(model: HarnessReportModel, options: ReportExportOptions = {}) {
   const includeHarnessSchematic = shouldIncludeHarnessSchematic(options);
   const connectionMappingColumns: Array<
@@ -1666,58 +1722,6 @@ export function renderHarnessReportHtml(model: HarnessReportModel, options: Repo
       layout: flexColumn(),
     },
   ];
-  const bomColumns: Array<TableColumn<BomRow>> = [
-    {
-      heading: "Item",
-      value: (_row, index) => index + 1,
-      numeric: true,
-      layout: compactColumn(),
-    },
-    { heading: "Category", value: (row) => row.category, layout: contentColumn() },
-    {
-      heading: "Manufacturer",
-      value: (row) => row.manufacturer,
-      optional: true,
-      layout: contentColumn(),
-    },
-    {
-      heading: "MPN",
-      value: (row) => row.mpn,
-      optional: true,
-      layout: contentColumn(),
-    },
-    {
-      heading: "Description",
-      value: (row) => row.description,
-      optional: true,
-      layout: flexColumn({ flexWeight: 2 }),
-    },
-    {
-      heading: "Qty",
-      value: (row) => formatBomQuantity(row.quantity),
-      numeric: true,
-      layout: compactColumn(),
-    },
-    { heading: "Unit", value: (row) => row.unit, layout: compactColumn() },
-    {
-      heading: "Designators",
-      value: (row) => formatReportDesignators(row.designators),
-      optional: true,
-      layout: flexColumn(),
-    },
-    {
-      heading: "Approved alternatives",
-      value: (row) => formatApprovedAlternatives(row.approvedAlternatives),
-      optional: true,
-      layout: flexColumn(),
-    },
-    {
-      heading: "Notes",
-      value: (row) => row.notes,
-      optional: true,
-      layout: flexColumn(),
-    },
-  ];
   const harnessNotes = model.project.notes ?? "";
   const hasHarnessNotes = harnessNotes.trim().length > 0;
   const notesSection = hasHarnessNotes
@@ -1806,7 +1810,7 @@ ${connectionMappingSection}
 ${model.purchasedAssemblies?.length ? `<section class="report-section" id="purchased-assemblies"><h2>Purchased Cable Assemblies</h2>${renderTable(model.purchasedAssemblies, PURCHASED_ASSEMBLY_COLUMNS, "")}${(model.assemblyAccessories ?? []).map(cableAdditionalComponentsSection).join("")}</section>` : ""}
 <section class="report-section" id="twisted-pairs"><h2>Twisted Pairs</h2>${renderTable(model.twistedPairs, twistedPairColumns, "No twisted-pair relationships are defined.")}</section>
 <section class="report-section" id="terminations"><h2>Terminations</h2>${renderTable(model.terminations, terminationColumns, "No explicit termination metadata is assigned.")}</section>
-<section class="report-section" id="bom"><h2>Bill of Materials</h2>${renderTable(sortBomRows(model.bomRows), bomColumns, "No BOM items are defined.")}</section>
+<section class="report-section" id="bom"><h2>Bill of Materials</h2>${renderTable(sortBomRows(model.bomRows), REPORT_BOM_COLUMNS, "No BOM items are defined.")}</section>
 ${notesSection}
 ${imagesSection}
 <p class="report-footer">Generated by WireForm · self-contained offline report</p>

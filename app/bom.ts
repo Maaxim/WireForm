@@ -17,7 +17,7 @@ import {
   componentApprovedAlternatives,
   formatApprovedAlternatives,
 } from "./approved-alternatives.ts";
-import { isPhysicalTerminationLink } from "./termination.ts";
+import { hasTerminationPartDetails, isPhysicalTerminationLink } from "./termination.ts";
 import { getWireColorDisplay } from "./wire-colors.ts";
 import {
   connectorShieldLabel,
@@ -35,6 +35,7 @@ export interface BomRow {
   unit: string;
   designators: string[];
   notes: string;
+  comments?: string;
   approvedAlternatives?: BomApprovedAlternative[];
 }
 
@@ -43,9 +44,10 @@ export type BomApprovedAlternative = Pick<
   "manufacturer" | "mpn" | "note"
 >;
 
-interface BomContribution extends BomRow {
+interface BomContribution extends Omit<BomRow, "comments"> {
   identityDescription: string;
   variantKey?: string;
+  comments?: Array<string | undefined>;
 }
 
 interface AggregatedContribution {
@@ -57,6 +59,7 @@ interface AggregatedContribution {
   descriptions: Set<string>;
   designators: Set<string>;
   notes: Set<string>;
+  comments: Map<string, Set<string>>;
   approvedAlternatives?: BomApprovedAlternative[];
 }
 
@@ -71,6 +74,7 @@ const CSV_COLUMNS = [
   "Designators",
   "Approved Alternatives",
   "Notes",
+  "Comments",
 ] as const;
 function clean(value: string | undefined) {
   return value?.trim() ?? "";
@@ -161,6 +165,7 @@ function baseComponentContribution(
     unit: "pcs",
     designators: clean(component.designator) ? [clean(component.designator)] : [],
     notes: clean(component.notes),
+    comments: [component.comments],
     ...(approvedAlternatives?.length ? { approvedAlternatives } : {}),
   };
 }
@@ -223,6 +228,7 @@ function partContribution(
   defaultCategory: string,
   quantity: number,
   designators: string[],
+  terminationComments?: string,
 ): BomContribution {
   const category = clean(part.type) || defaultCategory;
   const description = clean(part.subtype) || category;
@@ -236,6 +242,7 @@ function partContribution(
     unit: "pcs",
     designators,
     notes: "",
+    comments: [part.comments, terminationComments],
   };
 }
 
@@ -302,6 +309,24 @@ function groupingKey(contribution: BomContribution) {
   ]);
 }
 
+function addComments(group: AggregatedContribution, contribution: BomContribution) {
+  for (const raw of contribution.comments ?? []) {
+    const comment = clean(raw).replace(/\r\n?/g, "\n");
+    if (!comment) continue;
+    const designators = group.comments.get(comment) ?? new Set<string>();
+    for (const designator of contribution.designators) if (designator) designators.add(designator);
+    group.comments.set(comment, designators);
+  }
+}
+
+function formatComments(group: AggregatedContribution) {
+  return [...group.comments].map(([comment, sources]) => ({
+    comment, sources: [...sources].sort(naturalCompare).join(", "),
+    showSources: sources.size > 0 && (group.comments.size > 1 || sources.size !== group.designators.size),
+  })).sort((left, right) => naturalCompare(left.sources, right.sources) || naturalCompare(left.comment, right.comment))
+    .map(({ comment, sources, showSources }) => showSources ? `${sources}: ${comment}` : comment).join("\n\n");
+}
+
 function aggregateContributions(
   contributions: BomContribution[],
   rowsByKey?: Map<string, BomRow>,
@@ -324,9 +349,10 @@ function aggregateContributions(
         existing.designators.add(value),
       );
       if (contribution.notes) existing.notes.add(contribution.notes);
+      addComments(existing, contribution);
       continue;
     }
-    grouped.set(key, {
+    const group: AggregatedContribution = {
       category: contribution.category,
       manufacturer: contribution.manufacturer,
       mpn: contribution.mpn,
@@ -337,6 +363,7 @@ function aggregateContributions(
       ),
       designators: new Set(contribution.designators.filter(Boolean)),
       notes: new Set(contribution.notes ? [contribution.notes] : []),
+      comments: new Map(),
       ...(contribution.approvedAlternatives?.length
         ? {
             approvedAlternatives: structuredClone(
@@ -344,9 +371,12 @@ function aggregateContributions(
             ),
           }
         : {}),
-    });
+    };
+    addComments(group, contribution);
+    grouped.set(key, group);
   }
   return [...grouped].map(([key, group]) => {
+    const comments = formatComments(group);
     const row: BomRow = {
       category: group.category,
       manufacturer: group.manufacturer,
@@ -356,6 +386,7 @@ function aggregateContributions(
       unit: group.unit,
       designators: [...group.designators].sort(naturalCompare),
       notes: [...group.notes].sort(naturalCompare).join("; "),
+      ...(comments ? { comments } : {}),
       ...(group.approvedAlternatives?.length
         ? { approvedAlternatives: group.approvedAlternatives }
         : {}),
@@ -399,7 +430,8 @@ function buildProcurementRows(
       const data = component.purchasedAssembly!;
       contributions.push({ category: "Purchased Cable Assembly", manufacturer: clean(data.manufacturer), mpn: clean(data.mpn),
         description: clean(data.description), identityDescription: clean(data.description), quantity: 1, unit: "pcs",
-        designators: [component.designator], notes: "", approvedAlternatives: data.approvedAlternatives?.map(({ manufacturer, mpn, note }) => ({ manufacturer, mpn, note })) });
+        designators: [component.designator], notes: "", comments: [component.comments, data.comments],
+        approvedAlternatives: data.approvedAlternatives?.map(({ manufacturer, mpn, note }) => ({ manufacturer, mpn, note })) });
     } else if (!assembly.connectorIds.has(component.id)) contributions.push(
       ...(CABLE_KINDS.includes(component.kind)
         ? cableContributions(component)
@@ -422,23 +454,25 @@ function buildProcurementRows(
     if (!isPhysicalTerminationLink(project, link)) continue;
     const reference = terminationReference(project, link);
     const designators = reference ? [reference] : [];
-    if (link.termination?.contact) {
+    if (hasTerminationPartDetails(link.termination?.contact)) {
       contributions.push(
         partContribution(
           link.termination.contact,
           "Crimp contact",
           1,
           designators,
+          link.termination.comments,
         ),
       );
     }
-    if (link.termination?.seal) {
+    if (hasTerminationPartDetails(link.termination?.seal)) {
       contributions.push(
         partContribution(
           link.termination.seal,
           "Wire seal",
           1,
           designators,
+          link.termination.comments,
         ),
       );
     }
@@ -461,10 +495,12 @@ function buildProcurementRows(
             type: "Connector shield termination",
             manufacturer: shieldTermination.manufacturer,
             mpn: shieldTermination.mpn,
+            comments: shieldTermination.comments,
           },
           "Connector shield termination",
           1,
           designators,
+          link.termination?.comments,
         ),
       );
     }
@@ -527,6 +563,7 @@ export function serializeBomCsv(rows: BomRow[]) {
         [...row.designators].sort(naturalCompare).join(", "),
         formatApprovedAlternatives(row.approvedAlternatives),
         row.notes,
+        row.comments ?? "",
       ]
         .map(escapeCsvField)
         .join(","),

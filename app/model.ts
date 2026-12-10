@@ -62,6 +62,7 @@ export interface TerminationPart {
   mpn?: string;
   supplier?: string;
   spn?: string;
+  comments?: string;
 }
 
 export interface WireTermination {
@@ -70,6 +71,7 @@ export interface WireTermination {
   stripLength?: string;
   tooling?: string;
   notes?: string;
+  comments?: string;
 }
 
 export interface ConnectorShieldTermination {
@@ -79,6 +81,7 @@ export interface ConnectorShieldTermination {
   mpn?: string;
   stripLength?: string;
   note?: string;
+  comments?: string;
 }
 
 export type AdditionalComponentScope = "cable" | "wire" | "termination";
@@ -118,6 +121,7 @@ export interface PurchasedCableAssembly {
   manufacturer: string;
   mpn: string;
   description?: string;
+  comments?: string;
   includedConnectorIds: string[];
   approvedAlternatives?: ApprovedPartAlternative[];
 }
@@ -152,6 +156,7 @@ export interface HarnessComponent {
   supplier: string;
   spn: string;
   notes: string;
+  comments?: string;
   photo?: ConnectorPhoto;
   additionalComponents?: ConnectorAdditionalComponent[];
   approvedAlternatives?: ApprovedPartAlternative[];
@@ -231,6 +236,7 @@ const MAX_COMPONENTS = 500;
 const MAX_LINKS = 4_000;
 const MAX_ROWS = 64;
 const MAX_TEXT = 4_000;
+export const MAX_PART_COMMENTS_LENGTH = 4_000;
 const MAX_PHOTO_DATA_LENGTH = 4_000_000;
 const MAX_HARNESS_IMAGES = 40;
 const MAX_HARNESS_IMAGE_DATA_LENGTH = 16_000_000;
@@ -513,6 +519,11 @@ function nonEmptyText(value: unknown, max = MAX_TEXT) {
   return text.trim() ? text : undefined;
 }
 
+export function normalizePartComments(value: unknown): { comments?: string } {
+  const comments = nonEmptyText(value, MAX_PART_COMMENTS_LENGTH);
+  return comments ? { comments } : {};
+}
+
 export function normalizeTerminationPart(
   value: unknown,
 ): TerminationPart | undefined {
@@ -526,6 +537,7 @@ export function normalizeTerminationPart(
     ["mpn", nonEmptyText(source.mpn, 500)],
     ["supplier", nonEmptyText(source.supplier, 500)],
     ["spn", nonEmptyText(source.spn, 500)],
+    ["comments", nonEmptyText(source.comments, MAX_PART_COMMENTS_LENGTH)],
   ];
   const part = Object.fromEntries(
     values.filter((entry): entry is [keyof TerminationPart, string] =>
@@ -545,12 +557,14 @@ export function normalizeWireTermination(
   const stripLength = nonEmptyText(source.stripLength, 160);
   const tooling = nonEmptyText(source.tooling, 1_000);
   const notes = nonEmptyText(source.notes, MAX_TEXT);
+  const comments = nonEmptyText(source.comments, MAX_PART_COMMENTS_LENGTH);
   const termination: WireTermination = {
     ...(contact ? { contact } : {}),
     ...(seal ? { seal } : {}),
     ...(stripLength ? { stripLength } : {}),
     ...(tooling ? { tooling } : {}),
     ...(notes ? { notes } : {}),
+    ...(comments ? { comments } : {}),
   };
   return Object.values(termination).some(Boolean) ? termination : undefined;
 }
@@ -685,6 +699,7 @@ export function normalizeConnectorShieldTerminations(
     const mpn = nonEmptyText(source.mpn, 500);
     const stripLength = nonEmptyText(source.stripLength, 160);
     const note = nonEmptyText(source.note, MAX_TEXT);
+    const comments = nonEmptyText(source.comments, MAX_PART_COMMENTS_LENGTH);
     return [{
       id,
       ...(label ? { label } : {}),
@@ -692,6 +707,7 @@ export function normalizeConnectorShieldTerminations(
       ...(mpn ? { mpn } : {}),
       ...(stripLength ? { stripLength } : {}),
       ...(note ? { note } : {}),
+      ...(comments ? { comments } : {}),
     }];
   });
   return terminations.length ? terminations : undefined;
@@ -826,6 +842,7 @@ function normalizeComponent(
     manufacturer: textValue(assembly.manufacturer, "", 500),
     mpn: textValue(assembly.mpn, "", 500),
     description: textValue(assembly.description, "", 4_000),
+    ...normalizePartComments(assembly.comments),
     includedConnectorIds: stringList(assembly.includedConnectorIds),
     approvedAlternatives: normalizeApprovedPartAlternatives(assembly.approvedAlternatives),
   } : undefined;
@@ -905,6 +922,7 @@ function normalizeComponent(
     supplier: textValue(source.supplier, "", 500),
     spn: textValue(source.spn, "", 500),
     notes: textValue(source.notes, "", MAX_TEXT),
+    ...normalizePartComments(source.comments),
     ...(photo ? { photo } : {}),
     ...(additionalComponents ? { additionalComponents } : {}),
     ...(approvedAlternatives ? { approvedAlternatives } : {}),

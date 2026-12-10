@@ -59,6 +59,7 @@ import {
 } from "lucide-react";
 import YAML from "yaml";
 import { ProjectFilesDialog } from "./ProjectFilesDialog";
+import { BomPreview } from "./BomPreview";
 import { RevisionHistoryView } from "./RevisionHistoryView";
 import { applyRevisionHistoryChange, REVISION_LENGTH, type RevisionHistoryChange } from "./revision-history";
 import { DocumentViewer, PdfDocumentContent } from "./ProjectFileViewer";
@@ -83,6 +84,7 @@ import {
   buildReportBom,
   buildPurchasedAssemblyBomItems,
   serializeBomCsv,
+  type BomRow,
 } from "./bom";
 import { reportDiagramAccessoryItems } from "./report-additional-components";
 import {
@@ -154,6 +156,7 @@ import {
 import {
   CABLE_KINDS,
   CONNECTOR_KINDS,
+  MAX_PART_COMMENTS_LENGTH,
   PROJECT_SCHEMA_VERSION,
   cloneProject,
   componentGroup,
@@ -1006,6 +1009,7 @@ export function HarnessStudio() {
     shouldIncludeHarnessSchematic(pdfPreview.options) !== shouldIncludeHarnessSchematic(reportExportOptions) ||
     shouldIncludeRevisionHistory(pdfPreview.options) !== shouldIncludeRevisionHistory(reportExportOptions));
   const [onshapeExportOpen, setOnshapeExportOpen] = useState(false);
+  const [bomPreviewRows, setBomPreviewRows] = useState<BomRow[] | null>(null);
   const [onshapeLengthImport, setOnshapeLengthImport] = useState<{ file: OnshapeLengthFile; filename: string } | null>(null);
   const [onshapeWarningsAcknowledged, setOnshapeWarningsAcknowledged] =
     useState(false);
@@ -1596,7 +1600,7 @@ export function HarnessStudio() {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (projectFilesOpen || propertyEditorOpen || identityTargetId || onshapeLengthImport || pdfPreview) return;
+      if (projectFilesOpen || propertyEditorOpen || identityTargetId || onshapeLengthImport || pdfPreview || bomPreviewRows) return;
       const target = event.target as HTMLElement | null;
       const isEditing =
         target?.tagName === "INPUT" ||
@@ -1664,6 +1668,7 @@ export function HarnessStudio() {
     revisionHistoryOpen,
     projectFilesOpen,
     pdfPreview,
+    bomPreviewRows,
     propertyEditorOpen,
     onshapeLengthImport,
     identityTargetId,
@@ -3263,6 +3268,12 @@ export function HarnessStudio() {
                 <button type="button" disabled={reportExporting || pdfExporting} onClick={() => void generatePdfReport(true)}><Eye size={14} /> Preview PDF</button>
                 <button type="button" disabled={reportExporting || pdfExporting} onClick={() => void generatePdfReport()}><FileDown size={14} /> Export PDF</button>
               </div>
+              <button type="button" onClick={(event) => {
+                const issues = resolvePurchasedAssemblies(project).errors;
+                if (issues.length) { setNotice(issues.join(" ")); return; }
+                event.currentTarget.closest("details")!.open = false;
+                setBomPreviewRows(buildBomRows(project));
+              }}><FileSpreadsheet size={14} /> Preview BOM</button>
             </div>
           </details>
           <details className="tools-menu import-menu" onKeyDown={event => {
@@ -5227,6 +5238,7 @@ export function HarnessStudio() {
                         />
                       </Field>
                     </div>
+                    <CommentsField value={selected.comments} onChange={value => updateSelected({ comments: value || undefined })} />
                     {supportsApprovedAlternatives(selected.kind) && (
                       <ApprovedAlternativesSection
                         component={selected}
@@ -5403,6 +5415,11 @@ export function HarnessStudio() {
           updateProject(draft => { applyOnshapeLengths(draft, preview); }, `Imported Onshape lengths for ${preview.changes.length} component(s).`);
           setOnshapeLengthImport(null);
         }} />}
+
+      {bomPreviewRows && <BomPreview rows={bomPreviewRows} onClose={() => {
+        setBomPreviewRows(null);
+        reportSettingsRef.current?.querySelector("summary")?.focus();
+      }} onDownload={downloadBom} />}
 
       {onshapeExportOpen && (
         <div
@@ -5905,6 +5922,15 @@ function optionalNumber(value: string) {
   return Number.isFinite(number) ? number : undefined;
 }
 
+function CommentsField({ value, onChange, label = "Comments" }: {
+  value?: string; onChange: (value: string) => void; label?: string;
+}) {
+  return <Field label={label}>
+    <textarea rows={2} maxLength={MAX_PART_COMMENTS_LENGTH} value={value ?? ""}
+      onChange={event => onChange(event.target.value)} />
+  </Field>;
+}
+
 function PurchasedAssemblySection({ project, component, onChange }: {
   project: HarnessProject; component: HarnessComponent; onChange: (patch: Partial<HarnessComponent>) => void;
 }) {
@@ -5926,6 +5952,7 @@ function PurchasedAssemblySection({ project, component, onChange }: {
       <Field label="Assembly Manufacturer"><input value={data.manufacturer} onChange={event => update({ manufacturer: event.target.value })} /></Field>
       <Field label="Assembly MPN"><input value={data.mpn} onChange={event => update({ mpn: event.target.value })} /></Field>
       <Field label="Assembly Description"><textarea rows={2} value={data.description ?? ""} onChange={event => update({ description: event.target.value })} /></Field>
+      <CommentsField value={data.comments} onChange={value => update({ comments: value || undefined })} />
       <ApprovedAlternativesSection component={{ ...component, approvedAlternatives: alternatives }}
         onAdd={() => update({ approvedAlternatives: [...alternatives, createApprovedPartAlternative()] })}
         onChange={(id, patch) => update({ approvedAlternatives: alternatives.map(item => item.id === id ? { ...item, ...patch } : item) })}
@@ -6259,6 +6286,7 @@ function ConnectorAdditionalComponentsSection({
                         />
                       </Field>
                     </div>
+                    <CommentsField value={component.comments} onChange={value => onChange(component.id, { comments: value || undefined })} />
                     <Field label="WireViz background color">
                       <input
                         value={component.bgcolor ?? ""}
@@ -6490,6 +6518,7 @@ function CableAdditionalComponentsSection({
                         />
                       </Field>
                     </div>
+                    <CommentsField value={component.comments} onChange={value => onChange(component.id, { comments: value || undefined })} />
                     <Field label="WireViz background color">
                       <input
                         value={component.bgcolor ?? ""}
@@ -6739,6 +6768,7 @@ function ConnectorShieldTerminationsEditor({
                 onChange={(event) => update(termination.id, "note", event.target.value)}
               />
             </Field>
+            <CommentsField value={termination.comments} onChange={value => update(termination.id, "comments", value)} />
             <button className="danger-button" onClick={() => onDelete(termination.id)}>
               <Trash2 size={13} /> Delete{connected ? " connected shield" : ""}
             </button>
@@ -6952,6 +6982,8 @@ function PinTerminationsSection({
                     placeholder="Optional assembly notes"
                   />
                 </Field>
+                <CommentsField label="Termination comments" value={link.termination?.comments}
+                  onChange={value => onFieldChange(link.id, "comments", value)} />
                 <div className="termination-actions">
                   <button
                     type="button"
@@ -7049,6 +7081,7 @@ function TerminationPartEditor({
           />
         </Field>
       </div>
+      <CommentsField value={part?.comments} onChange={value => onChange("comments", value)} />
     </div>
   );
 }

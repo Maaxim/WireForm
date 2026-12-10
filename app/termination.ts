@@ -20,8 +20,8 @@ const PART_FIELDS = [
   "spn",
 ] as const satisfies ReadonlyArray<keyof TerminationPart>;
 
-export type TerminationPartField = (typeof PART_FIELDS)[number];
-export type TerminationField = "stripLength" | "tooling" | "notes";
+export type TerminationPartField = (typeof PART_FIELDS)[number] | "comments";
+export type TerminationField = "stripLength" | "tooling" | "notes" | "comments";
 export type WireVizAdditionalComponent = Record<string, string | number>;
 
 function trimmedPart(
@@ -49,6 +49,10 @@ export function hasWireTerminationData(
   termination: WireTermination | undefined,
 ) {
   return Boolean(compactWireTermination(termination));
+}
+
+export function hasTerminationPartDetails(part: TerminationPart | undefined): part is TerminationPart {
+  return Boolean(part && PART_FIELDS.some(field => part[field]?.trim()));
 }
 
 export function getTerminationPartLabel(part: TerminationPart | undefined) {
@@ -194,7 +198,7 @@ export function collectConnectorAdditionalComponents(
   if (!connector || !CONNECTOR_KINDS.includes(connector.kind)) return [];
 
   const output = (connector.additionalComponents ?? []).flatMap((component) => {
-    const serialized = additionalComponentToWireViz(connector, component);
+    const serialized = additionalComponentToWireViz(project, connector, component);
     return serialized ? [serialized] : [];
   });
   const grouped = new Map<string, { part: TerminationPart; quantity: number }>();

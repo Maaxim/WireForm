@@ -1,4 +1,5 @@
-import type { HarnessComponent, HarnessProject } from "./model.ts";
+import type { HarnessComponent, HarnessProject, TopologyLink } from "./model.ts";
+import { commentPartFor } from "./property-comment-parts.ts";
 import { getBundleConductorLengthOverride } from "./bundle-conductors.ts";
 import { PROPERTY_CATEGORIES, propertyColumns, propertyDisplay, propertyIsReadOnly, propertyRowKey, resolvePropertyRow,
   validatePropertyEdit, type PropertyCategory, type PropertyColumn, type PropertyEdit, type PropertyRow, type PropertyRowRef } from "./property-editor.ts";
@@ -20,6 +21,7 @@ export interface PropertyTransactionPreview {
 }
 
 export function propertyRowLabel(row: PropertyRow) {
+  if (row.part) return `${row.part.reference} / ${row.part.label}`;
   return row.component.designator + (row.conductorIndex === undefined ? "" : ` / cond. ${row.conductorIndex + 1}`);
 }
 export function textualProperty(column: PropertyColumn) {
@@ -32,10 +34,11 @@ export function bulkPropertyColumns(category: PropertyCategory, rows: readonly P
 function snapshot(row: PropertyRow, column: PropertyColumn) {
   const bundleLength = column.id === "length" && row.ref.category === "conductors" && row.component.kind === "bundle";
   return JSON.stringify([row.component.kind, row.component.designator, row.conductorIndex ?? null, column.get(row),
-    bundleLength ? [getBundleConductorLengthOverride(row.component, row.ref.conductorId!) ?? null, row.component.length] : null]);
+    bundleLength ? [getBundleConductorLengthOverride(row.component, row.ref.conductorId!) ?? null, row.component.length] : null,
+    row.part ? [row.part.reference, row.part.mpn, row.part.link?.from, row.part.link?.to] : null]);
 }
 function uniqueTargets(targets: readonly PropertyRowRef[]) {
-  return [...new Map(targets.map((target) => [propertyRowKey(target), { ...target }])).values()];
+  return [...new Map(targets.map((target) => [propertyRowKey(target), structuredClone(target)])).values()];
 }
 
 export function createBulkPropertyTransaction(category: PropertyCategory, targets: readonly PropertyRowRef[], actions: Readonly<Record<string, BulkFieldAction>>): PropertyEditTransaction {
@@ -123,16 +126,28 @@ export function applyPropertyTransaction(draft: HarnessProject, preview: Propert
   if (issues.length) throw new PropertyTransactionError(issues);
   if (!latest.changes.length) return 0;
   const staged = new Map<string, HarnessComponent>();
+  const stagedLinks = new Map<string, TopologyLink>();
   for (const change of latest.changes) {
     const result = validatePropertyEdit(draft, change.edit);
     if (result.error || !("row" in result)) throw new PropertyTransactionError([{ row: change.row, property: change.property, message: result.error ?? "Unable to resolve this property." }]);
-    const original = result.row.component;
-    if (!staged.has(original.id)) staged.set(original.id, { ...original, colors: [...original.colors], wireLabels: [...original.wireLabels],
-      ...(original.conductorLengthOverrides ? { conductorLengthOverrides: { ...original.conductorLengthOverrides } } : {}) });
-    const component = staged.get(original.id)!;
-    result.column.set!(component, result.value!, { ...result.row, component });
+    const row = result.row;
+    const original = row.component;
+    const link = row.part?.link;
+    if (link) {
+      if (!stagedLinks.has(link.id)) stagedLinks.set(link.id, structuredClone(link));
+    } else if (!staged.has(original.id)) {
+      staged.set(original.id, row.part ? structuredClone(original) : {
+        ...original, colors: [...original.colors], wireLabels: [...original.wireLabels],
+        ...(original.conductorLengthOverrides ? { conductorLengthOverrides: { ...original.conductorLengthOverrides } } : {}),
+      });
+    }
+    const component = staged.get(original.id) ?? original;
+    const part = row.part && commentPartFor(component, row.part.ref, link && stagedLinks.get(link.id));
+    if (row.part && !part) throw new PropertyTransactionError([{ row: change.row, property: change.property, message: "This BOM part no longer exists." }]);
+    result.column.set!(component, result.value!, { ...row, component, part });
   }
-  draft.components = draft.components.map((component) => staged.get(component.id) ?? component);
+  if (staged.size) draft.components = draft.components.map((component) => staged.get(component.id) ?? component);
+  if (stagedLinks.size) draft.links = draft.links.map(link => stagedLinks.get(link.id) ?? link);
   return latest.changes.length;
 }
 
