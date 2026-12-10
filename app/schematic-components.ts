@@ -70,7 +70,7 @@ export function resolveSchematicComponents(project: Pick<HarnessProject, "compon
       const fail = (message: string) => { warnings.push(`${owner.designator} / ${annotation.label}: ${message}`); annotation.status = message; };
       if (placement?.scope && !["cable", "wire", "termination"].includes(placement.scope)) fail("Unsupported attachment scope.");
       else if (placement?.end && !["from", "to", "both", "center"].includes(placement.end)) fail("Unsupported attachment end.");
-      else if (placement?.end === "center" && CONNECTOR_KINDS.includes(owner.kind)) fail("Center placement requires a wire, cable or bundle.");
+      else if (placement?.end === "center" && CONNECTOR_KINDS.includes(owner.kind)) fail("Centred placement requires a wire, cable or bundle.");
       else if (CONNECTOR_KINDS.includes(owner.kind)) {
         if (placement?.wireIds?.length) fail("Conductor selection cannot be resolved on a connector-owned component.");
         else { annotation.scope = "connector"; annotation.connectorId = owner.id; annotation.target = `Connector ${owner.designator}`; annotation.placementConfidence = "explicit"; }
@@ -107,15 +107,15 @@ export function resolveSchematicComponents(project: Pick<HarnessProject, "compon
               const center = resolveCenterPlacement(owner, placement!);
               warnings.push(...center.warnings);
               annotation.centered = true;
-              if (!center.resolved) fail("Center placement is unresolved; specify a valid parent length and conductor selection.");
+              if (!center.resolved) fail("Centred placement is unresolved. Specify a valid parent length and conductor selection.");
               else if (groupPaths.length === 1) {
                 annotation.pathId = groupPaths[0].id;
                 annotation.placementConfidence = "explicit";
-                annotation.status = "Centered on the parent; schematic symbol size is not a manufacturing dimension.";
+                annotation.status = "Centred on the parent. Schematic symbol size is illustrative.";
               } else if (!groupPaths.length) fail("The owning group has no connected schematic path.");
               else {
                 annotation.placementConfidence = "explicit";
-                annotation.status = "Center distance resolved; group callout retained because a branched schematic has no unique physical center path.";
+                annotation.status = "Centred placement resolved. The callout references the group because the branched schematic has no unique centre path.";
               }
             }
             else if (side && connectorIds.length !== 1) fail(`The ${end} end is ${connectorIds.length ? "ambiguous across connectors" : "unconnected"}; no branch was guessed.`);

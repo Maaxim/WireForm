@@ -117,7 +117,7 @@ import {
   validateAdditionalComponents,
   type AdditionalComponentPreset,
 } from "./additional-components";
-import { centerPlacementText, resolveCenterPlacement } from "./additional-component-placement";
+import { CENTER_PLACEMENT_LABEL, centerPlacementText, resolveCenterPlacement } from "./additional-component-placement";
 import {
   cloneApprovedAlternativesWithNewIds,
   createApprovedPartAlternative,
@@ -6546,7 +6546,7 @@ function CableAdditionalComponentsSection({
                             <option value="from">From</option>
                             <option value="to">To</option>
                             <option value="both">Both ends</option>
-                            <option value="center">Center</option>
+                            <option value="center">{CENTER_PLACEMENT_LABEL}</option>
                           </select>
                           <ChevronDown size={13} />
                         </div>

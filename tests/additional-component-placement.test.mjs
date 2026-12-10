@@ -37,7 +37,7 @@ for (const kind of ["wire", "cable", "bundle"]) test(`${kind}: midpoint and occu
     const result = resolveCenterPlacement(owner, part.placement);
     assert.equal(result.resolved, true); assert.deepEqual(result.warnings, []);
     assert.deepEqual(result.targets, [{ parentLengthMm: length, centerMm: center, startMm: center - 50, endMm: center + 50 }]);
-    assert.equal(centerPlacementText(owner, part.placement), `Center (${center} mm)`);
+    assert.equal(centerPlacementText(owner, part.placement), `Centred (${center} mm)`);
     assert.deepEqual(part.placement, placement, "derived distances are never written to the placement");
   }
   assert.deepEqual(project, before, "restoring the original length restores the exact project; resolving is read-only");
@@ -51,7 +51,7 @@ test("bundle-level center uses default length; selected conductors use their ind
   const result = resolveCenterPlacement(owner, part.placement);
   assert.deepEqual(result.targets.map(target => target.centerMm), [400, 375, 300]);
   assert.deepEqual(result.targets.map(target => target.conductorId), owner.conductorIds.slice(0, 3));
-  assert.match(centerPlacementText(owner, part.placement), /conductor 1: 400 mm; conductor 2: 375 mm; conductor 3: 300 mm/);
+  assert.equal(centerPlacementText(owner, part.placement), "Centred (conductor 1: 400 mm; conductor 2: 375 mm; conductor 3: 300 mm)");
 });
 
 test("multicore cable center ignores conductor overrides and never sums member lengths", () => {
@@ -68,7 +68,7 @@ test("selected-member Center anchors its callout at the midpoint without becomin
   const scene = buildHarnessSchematicScene(project), annotation = row(scene);
   assert.equal(annotation.scope, "subset"); assert.equal(annotation.inline, false);
   assert.deepEqual(annotation.memberIds, [owner.conductorIds[0]]);
-  assert.match(annotation.target, /Center \(400 mm\)/);
+  assert.match(annotation.target, /Centred \(400 mm\)/);
   assert.deepEqual(annotation.anchorPoint, pointOnSchematicPath(scene.paths.find(path => path.id === annotation.pathId), .5));
 });
 
@@ -87,9 +87,9 @@ for (const length of ["", "0 mm", "-50 mm", "NaN m", "Infinity mm", "invalid"]) 
   const result = resolveCenterPlacement(owner, part.placement);
   assert.equal(result.resolved, false); assert.equal(result.targets[0].centerMm, undefined);
   assert.match(result.warnings.join(" "), /valid parent length/);
-  assert.match(centerPlacementText(owner, part.placement), /Center \(unresolved/);
+  assert.match(centerPlacementText(owner, part.placement), /Centred \(unresolved/);
   const scene = buildHarnessSchematicScene(project); assert.equal(row(scene).anchorPoint, undefined);
-  assert.match(validateAdditionalComponents(project).warnings.join(" "), /Center is unresolved/);
+  assert.match(validateAdditionalComponents(project).warnings.join(" "), /Centred placement is unresolved/);
   assert.doesNotThrow(() => renderHarnessReportHtml(buildHarnessReportModel(project, svg)));
   assert.doesNotThrow(() => buildHarnessPdfDocument(buildHarnessReportModel(project, svg), { includeHarnessSchematic: true }));
   assert.deepEqual(project, before);
@@ -137,7 +137,7 @@ for (const type of ["Ferrite", "Wire label", "Heat shrink", "Cable sleeve", "Cus
   const centered = row(buildHarnessSchematicScene(project));
   assert.equal(centered.presentation.positionOnPath, .5); assert.deepEqual(centered.presentation.labelOffset, { x: 30, y: 100 });
   owner.length = "800 mm";
-  assert.match(row(buildHarnessSchematicScene(project)).target, /Center \(400 mm\)/);
+  assert.match(row(buildHarnessSchematicScene(project)).target, /Centred \(400 mm\)/);
   assert.deepEqual(part.placement, placement);
 });
 
@@ -146,7 +146,7 @@ test("branched schematic keeps a group callout and does not guess a physical bra
   owner.additionalComponents = [{ id: "centered", type: "Ferrite", placement: { ...placement } }];
   const annotation = row(buildHarnessSchematicScene(project));
   assert.equal(annotation.pathId, undefined); assert.equal(annotation.scope, "whole-group");
-  assert.match(annotation.status, /branched schematic/); assert.match(annotation.target, /Center \(500 mm\)/);
+  assert.match(annotation.status, /branched schematic/); assert.match(annotation.target, /Centred \(500 mm\)/);
 });
 
 test("save/load, schema-4 compatibility, duplication and library normalization preserve relative Center", () => {
@@ -190,18 +190,18 @@ test("Property Editor bulk length edits recalculate Center without extra model u
   assert.deepEqual(updated.additionalComponents, initial.components.find(node => node.id === owner.id).additionalComponents);
 });
 
-test("HTML and PDF use the same Center description; BOM/Onshape/WireViz data remain unchanged", () => {
+test("HTML and PDF use the same Centred description; BOM/Onshape/WireViz data remain unchanged", () => {
   const { project, owner, part } = fixture();
   const snapshot = cloneProject(project);
   const bom = buildBomRows(project), csv = serializeOnshapeCableWireCsv(buildOnshapeCableWireExport(project).rows), wireviz = additionalComponentToWireViz(project, owner, part);
   part.placement = { ...placement, offsetMm: 900 };
   const report = buildHarnessReportModel(project, svg);
-  assert.match(report.cables[0].additionalComponents[0].placement, /Center \(500 mm\)/);
+  assert.match(report.cables[0].additionalComponents[0].placement, /Centred \(500 mm\)/);
   const html = renderHarnessReportHtml(report, { includeHarnessSchematic: true });
-  assert.match(html, /Center \(500 mm\)/); assert.doesNotMatch(html, /900 mm offset/);
+  assert.match(html, /Centred \(500 mm\)/); assert.doesNotMatch(html, /900 mm offset/);
   const pdf = buildHarnessPdfDocument(report, { includeHarnessSchematic: true });
-  assert.ok(JSON.stringify(pdf.content).includes("Center (500 mm)"));
-  assert.ok(renderSchematicSvg(buildHarnessSchematicScene(project)).includes("Center"));
+  assert.ok(JSON.stringify(pdf.content).includes("Centred (500 mm)"));
+  assert.ok(renderSchematicSvg(buildHarnessSchematicScene(project)).includes("Centred (500 mm)"));
   part.placement = { scope: "cable", end: "from", offsetMm: 20, pieceLengthMm: 100 };
   assert.deepEqual(buildBomRows(project), bom);
   assert.equal(serializeOnshapeCableWireCsv(buildOnshapeCableWireExport(project).rows), csv);

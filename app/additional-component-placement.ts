@@ -2,6 +2,8 @@ import { CABLE_KINDS, type AdditionalComponentPlacement, type HarnessComponent }
 import { getEffectiveBundleConductorLength } from "./bundle-conductors.ts";
 import { parseLengthMillimeters } from "./length.ts";
 
+export const CENTER_PLACEMENT_LABEL = "Centred";
+
 /** Placement selections use physical ordinals or exact display labels, as before. */
 export function selectedPlacementConductors(owner: HarnessComponent, selections: Array<string | number>) {
   const indexes = new Set<number>(), warnings: string[] = [];
@@ -29,19 +31,19 @@ export function resolveCenterPlacement(owner: HarnessComponent, placement: Addit
   const targets: CenterPlacementTarget[] = [], warnings: string[] = [];
   if (placement.end !== "center") return { targets, warnings, resolved: false };
   if (!CABLE_KINDS.includes(owner.kind) || placement.scope === "termination") {
-    warnings.push("Center placement requires a wire, cable or bundle, outside termination scope.");
+    warnings.push("Centred placement requires a wire, cable or bundle, outside termination scope.");
     return { targets, warnings, resolved: false };
   }
   const selected = selectedPlacementConductors(owner, placement.wireIds ?? []);
   warnings.push(...selected.warnings);
   const subset = Boolean(placement.wireIds?.length || placement.scope === "wire");
   if (selected.warnings.length || (subset && !selected.indexes.length && owner.wireCount !== 1)) {
-    if (!selected.warnings.length) warnings.push("Center placement requires a conductor selection.");
+    if (!selected.warnings.length) warnings.push("Centred placement requires a conductor selection.");
     return { targets, warnings, resolved: false };
   }
   const pieceLength = placement.pieceLengthMm ?? 0;
   if (!Number.isFinite(pieceLength) || pieceLength < 0) {
-    warnings.push("Center placement has an invalid piece length.");
+    warnings.push("Centred placement has an invalid piece length.");
     return { targets, warnings, resolved: false };
   }
   const indexes: Array<number | undefined> = subset ? selected.indexes.length ? selected.indexes : [0] : [undefined];
@@ -54,11 +56,11 @@ export function resolveCenterPlacement(owner: HarnessComponent, placement: Addit
     const target: CenterPlacementTarget = { ...(index === undefined ? {} : { conductorIndex: index, conductorId }) };
     const label = index === undefined ? owner.designator : `${owner.designator} conductor ${index + 1}`;
     if (parentLengthMm === undefined || !Number.isFinite(parentLengthMm) || parentLengthMm <= 0) {
-      warnings.push(`${label}: Center is unresolved; specify a valid parent length.`);
+      warnings.push(`${label}: Centred placement is unresolved. Specify a valid parent length.`);
     } else {
       const centerMm = parentLengthMm / 2;
       Object.assign(target, { parentLengthMm, centerMm, startMm: centerMm - pieceLength / 2, endMm: centerMm + pieceLength / 2 });
-      if (pieceLength > parentLengthMm) warnings.push(`${label}: centered piece length exceeds the parent length.`);
+      if (pieceLength > parentLengthMm) warnings.push(`${label}: centred piece length exceeds the parent length.`);
     }
     targets.push(target);
   }
@@ -68,8 +70,8 @@ export function resolveCenterPlacement(owner: HarnessComponent, placement: Addit
 /** One description shared by the inspector, reports and schematic legend. */
 export function centerPlacementText(owner: HarnessComponent, placement: AdditionalComponentPlacement) {
   const result = resolveCenterPlacement(owner, placement);
-  if (!result.resolved) return "Center (unresolved: specify a valid parent length and conductor selection)";
+  if (!result.resolved) return `${CENTER_PLACEMENT_LABEL} (unresolved: specify a valid parent length and conductor selection)`;
   const centers = [...new Set(result.targets.map(target => target.centerMm!))];
-  return centers.length === 1 ? `Center (${centers[0]} mm)`
-    : `Center (${result.targets.map(target => `conductor ${target.conductorIndex! + 1}: ${target.centerMm} mm`).join("; ")})`;
+  return centers.length === 1 ? `${CENTER_PLACEMENT_LABEL} (${centers[0]} mm)`
+    : `${CENTER_PLACEMENT_LABEL} (${result.targets.map(target => `conductor ${target.conductorIndex! + 1}: ${target.centerMm} mm`).join("; ")})`;
 }
