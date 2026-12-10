@@ -6,6 +6,7 @@ import { extractPartIdentity, previewPartIdentity, applyPartIdentity, validatePa
 import { buildOnshapeCableWireExport, serializeOnshapeCableWireCsv } from "../app/onshape-export.ts";
 import { buildHarnessReportModel, renderHarnessReportHtml } from "../app/html-report.ts";
 import { buildBomRows } from "../app/bom.ts";
+import { additionalComponentQuantity } from "../app/additional-components.ts";
 
 const part = (project, id) => project.components.find(node => node.id === id);
 function fixture(kind = "connector") {
@@ -51,6 +52,24 @@ function connectorFixture() {
 }
 function preview(project, source = extractPartIdentity(project, "source"), targets = ["target"]) { return previewPartIdentity(project, source, targets); }
 function apply(project, review = preview(project)) { assert.deepEqual(review.errors, []); applyPartIdentity(project, review); return review; }
+
+test("copying a Per connector accessory preserves its base quantity and recalculates for the target", () => {
+  const project = fixture("bundle");
+  const source = part(project, "source");
+  Object.assign(source.additionalComponents[0], { qtyMultiplier: "connectors", qty: 20, unit: "mm" });
+  for (let index = 1; index <= 3; index++) project.components.push(makeComponent("connector", index, `connector-${index}`));
+  connect(project, "source", "wire:1", "connector-1", "pin:1");
+  connect(project, "source", "wire:1", "connector-2", "pin:1", "right");
+  connect(project, "target", "wire:1", "connector-3", "pin:1");
+  apply(project);
+  const target = part(project, "target");
+  const accessory = target.additionalComponents[0];
+  assert.equal(accessory.qtyMultiplier, "connectors");
+  assert.equal(accessory.qty, 20);
+  assert.equal(accessory.unit, "mm");
+  assert.equal(additionalComponentQuantity(project, source, source.additionalComponents[0]), 40);
+  assert.equal(additionalComponentQuantity(project, target, accessory), 20);
+});
 
 for (const kind of ["connector", "wire", "cable", "bundle"]) test(`${kind}: full identity replacement preserves instance identity, geometry, UUIDs and source`, () => {
   const project = fixture(kind), before = cloneProject(project), target = part(before, "target");

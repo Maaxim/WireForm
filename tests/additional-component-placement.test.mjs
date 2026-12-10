@@ -193,7 +193,7 @@ test("Property Editor bulk length edits recalculate Center without extra model u
 test("HTML and PDF use the same Center description; BOM/Onshape/WireViz data remain unchanged", () => {
   const { project, owner, part } = fixture();
   const snapshot = cloneProject(project);
-  const bom = buildBomRows(project), csv = serializeOnshapeCableWireCsv(buildOnshapeCableWireExport(project).rows), wireviz = additionalComponentToWireViz(owner, part);
+  const bom = buildBomRows(project), csv = serializeOnshapeCableWireCsv(buildOnshapeCableWireExport(project).rows), wireviz = additionalComponentToWireViz(project, owner, part);
   part.placement = { ...placement, offsetMm: 900 };
   const report = buildHarnessReportModel(project, svg);
   assert.match(report.cables[0].additionalComponents[0].placement, /Center \(500 mm\)/);
@@ -205,7 +205,7 @@ test("HTML and PDF use the same Center description; BOM/Onshape/WireViz data rem
   part.placement = { scope: "cable", end: "from", offsetMm: 20, pieceLengthMm: 100 };
   assert.deepEqual(buildBomRows(project), bom);
   assert.equal(serializeOnshapeCableWireCsv(buildOnshapeCableWireExport(project).rows), csv);
-  assert.deepEqual(additionalComponentToWireViz(owner, part), wireviz);
+  assert.deepEqual(additionalComponentToWireViz(project, owner, part), wireviz);
   const fromReport = buildHarnessReportModel(project, svg);
   assert.match(fromReport.cables[0].additionalComponents[0].placement, /20 mm from/);
   assert.deepEqual(snapshot.components.find(node => node.id === owner.id).additionalComponents[0].placement, placement);

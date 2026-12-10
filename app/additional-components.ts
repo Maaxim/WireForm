@@ -26,12 +26,14 @@ export const CABLE_QUANTITY_MODES = [
   { value: "", label: "Fixed quantity" },
   { value: "wirecount", label: "Per conductor" },
   { value: "terminations", label: "Per termination" },
+  { value: "connectors", label: "Per connector" },
   { value: "length", label: "Per cable length" },
   { value: "total_length", label: "Per total conductor length" },
 ] as const;
 
 export const CABLE_QTY_MULTIPLIERS = new Set(
-  CABLE_QUANTITY_MODES.map((mode) => mode.value).filter(Boolean),
+  // WireViz 0.4.1 receives the resolved quantity for WireForm-only modes.
+  CABLE_QUANTITY_MODES.map((mode) => mode.value).filter(value => value && value !== "connectors"),
 );
 export const CONNECTOR_QTY_MULTIPLIERS = new Set([
   "pincount",
@@ -145,6 +147,16 @@ export function wireVizCableConnectionCount(
   return conductors.size + shieldConnections;
 }
 
+function directlyConnectedConnectorCount(project: HarnessProject, componentId: string) {
+  const connectors = new Set(project.components.filter(node => node.kind === "connector").map(node => node.id));
+  const connected = new Set<string>();
+  for (const { from, to } of project.links) {
+    const other = from.nodeId === componentId ? to : to.nodeId === componentId ? from : undefined;
+    if (other && connectors.has(other.nodeId)) connected.add(other.nodeId);
+  }
+  return connected.size;
+}
+
 export function additionalComponentQuantity(
   project: HarnessProject,
   owner: HarnessComponent,
@@ -167,6 +179,8 @@ export function additionalComponentQuantity(
     if (multiplier === "wirecount") factor = owner.wireCount;
     else if (multiplier === "terminations") {
       factor = wireVizCableConnectionCount(project, owner);
+    } else if (multiplier === "connectors") {
+      factor = directlyConnectedConnectorCount(project, owner.id);
     } else if (multiplier === "length") {
       factor = parseLengthMeters(owner.length);
     } else if (multiplier === "total_length") {
@@ -201,6 +215,7 @@ export function additionalComponentModeLabel(multiplier: string | undefined) {
 }
 
 export function additionalComponentToWireViz(
+  project: HarnessProject,
   owner: HarnessComponent,
   component: AdditionalComponent,
 ): Record<string, string | number> | undefined {
@@ -212,8 +227,11 @@ export function additionalComponentToWireViz(
     const value = clean(component[field]);
     if (value) output[field] = value;
   }
-  if (component.qty !== undefined && Number.isFinite(component.qty)) {
-    output.qty = component.qty;
+  const quantity = CABLE_KINDS.includes(owner.kind) && component.qtyMultiplier === "connectors"
+    ? additionalComponentQuantity(project, owner, component)
+    : component.qty;
+  if (quantity !== undefined && Number.isFinite(quantity)) {
+    output.qty = quantity;
   }
   if (clean(component.unit)) output.unit = clean(component.unit);
   if (clean(component.bgcolor)) output.bgcolor = clean(component.bgcolor);
@@ -255,12 +273,12 @@ export function validateAdditionalComponents(project: HarnessProject) {
       ) {
         errors.push(`${label} has an invalid quantity; use zero or a positive number.`);
       }
-      const validMultipliers = CABLE_KINDS.includes(owner.kind)
-        ? CABLE_QTY_MULTIPLIERS
-        : CONNECTOR_QTY_MULTIPLIERS;
+      const quantityModes = CABLE_KINDS.includes(owner.kind)
+        ? CABLE_QUANTITY_MODES
+        : CONNECTOR_QUANTITY_MODES;
       if (
         component.qtyMultiplier &&
-        !validMultipliers.has(component.qtyMultiplier as never)
+        !quantityModes.some(mode => mode.value === component.qtyMultiplier)
       ) {
         warnings.push(
           `${label} has unknown quantity multiplier "${component.qtyMultiplier}" and will be exported without it.`,

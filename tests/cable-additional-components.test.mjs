@@ -6,6 +6,7 @@ const model = await import("../app/model.ts");
 const accessories = await import("../app/additional-components.ts");
 const bom = await import("../app/bom.ts");
 const report = await import("../app/html-report.ts");
+const pdf = await import("../app/pdf-report.ts");
 const library = await import("../app/library.ts");
 const wirevizImport = await import("../app/wireviz-import.ts");
 
@@ -114,9 +115,118 @@ test("all WireViz cable multiplier modes use the shared quantity calculator", ()
   assert.equal(accessories.wireVizCableConnectionCount(project, cable), 3);
 });
 
+const perConnectorPart = {
+  id: "per-connector-shrink", type: "Heat shrink", mpn: "HS-END", qty: 20, unit: "mm", qtyMultiplier: "connectors",
+};
+
+test("Per connector counts unique instances for a standalone wire, including zero and one", () => {
+  const { project, cable, x1 } = projectWithCable(2);
+  cable.kind = "wire";
+  cable.wireCount = 1;
+  const left = project.links.find(link => link.id === "left-1");
+  const right = project.links.find(link => link.id === "right-1");
+  project.links = [];
+  const quantity = () => accessories.additionalComponentQuantity(project, cable, perConnectorPart);
+  assert.equal(quantity(), 0);
+  assert.deepEqual(accessories.additionalComponentToWireViz(project, cable, perConnectorPart),
+    { type: "Heat shrink", mpn: "HS-END", qty: 0, unit: "mm" });
+  project.links.push(left);
+  assert.equal(quantity(), 20);
+  project.links.push(right);
+  assert.equal(quantity(), 40);
+  right.to = { ...right.to, nodeId: x1.id, portId: "pin:2" };
+  assert.equal(quantity(), 20, "two different pins on the same connector count once");
+});
+
+test("Per connector follows direct connector IDs across branched bundle edits", () => {
+  const { project, cable, x2 } = projectWithCable();
+  cable.kind = "bundle";
+  const third = model.makeComponent("connector", 3, "third");
+  const fourth = model.makeComponent("connector", 4, "fourth");
+  const splice = model.makeComponent("splice", 1, "splice");
+  const indirect = model.makeComponent("connector", 5, "indirect");
+  const otherWire = model.makeComponent("wire", 2, "other-wire");
+  project.components.push(third, fourth, splice, indirect, otherWire);
+  const quantity = () => accessories.additionalComponentQuantity(project, cable, perConnectorPart);
+  assert.equal(quantity(), 40, "both connectors count once with multiple conductors");
+  const right1 = project.links.find(link => link.id === "right-1");
+  const right2 = project.links.find(link => link.id === "right-2");
+  right1.to.nodeId = third.id;
+  assert.equal(quantity(), 60);
+  third.designator = x2.designator;
+  right2.to.nodeId = fourth.id;
+  assert.equal(quantity(), 80, "identical designator text does not merge different IDs");
+  const left1 = project.links.find(link => link.id === "left-1");
+  left1.from.nodeId = splice.id;
+  project.links.push(
+    { id: "splice-out", from: { nodeId: splice.id, portId: "pin:2", side: "right" }, to: { nodeId: otherWire.id, portId: "wire:1", side: "left" } },
+    { id: "remote", from: { nodeId: otherWire.id, portId: "wire:1", side: "right" }, to: { nodeId: indirect.id, portId: "pin:1", side: "left" } },
+  );
+  assert.equal(quantity(), 80, "the splice and connector beyond it are excluded");
+  right1.to.nodeId = x2.id;
+  assert.equal(quantity(), 60);
+  project.links = project.links.filter(link => link !== right2);
+  assert.equal(quantity(), 40);
+});
+
+test("Per connector counts a shield-only connector and deduplicates shields at existing connectors", () => {
+  const { project, cable, x1 } = projectWithCable(2);
+  cable.shield = true;
+  x1.pinCount = 3;
+  const shieldOnly = model.makeComponent("connector", 3, "shield-only");
+  shieldOnly.shieldTerminations = [{ id: "chassis", label: "Chassis" }];
+  project.components.push(shieldOnly);
+  const quantity = () => accessories.additionalComponentQuantity(project, cable, perConnectorPart);
+  project.links.push({
+    id: "shield-pin", from: { nodeId: x1.id, portId: "pin:3", side: "right" },
+    to: { nodeId: cable.id, portId: "shield", side: "left" },
+  });
+  assert.equal(quantity(), 40);
+  project.links.push({
+    id: "shield-chassis", from: { nodeId: cable.id, portId: "shield", side: "right" },
+    to: { nodeId: shieldOnly.id, portId: model.connectorShieldPortId("chassis"), side: "left" },
+  });
+  assert.equal(quantity(), 60);
+  project.links = project.links.filter(link => link.id.endsWith("chassis"));
+  assert.equal(quantity(), 20);
+});
+
+test("Per connector survives native save and agrees across BOM, CSV, HTML, PDF and WireViz", () => {
+  const { project, cable } = projectWithCable(12);
+  cable.kind = "bundle";
+  cable.additionalComponents = [perConnectorPart];
+  const restored = model.parseProjectFile(model.serializeProjectFile(project)).project;
+  const owner = restored.components.find(node => node.id === cable.id);
+  const part = owner.additionalComponents[0];
+  assert.deepEqual(part, perConnectorPart);
+  assert.deepEqual(accessories.validateAdditionalComponents(restored), { errors: [], warnings: [] });
+  assert.deepEqual(accessories.CABLE_QUANTITY_MODES.map(mode => mode.label),
+    ["Fixed quantity", "Per conductor", "Per termination", "Per connector", "Per cable length", "Per total conductor length"]);
+  const serialized = accessories.additionalComponentToWireViz(restored, owner, part);
+  assert.deepEqual(serialized, { type: "Heat shrink", mpn: "HS-END", qty: 40, unit: "mm" });
+  const data = report.buildHarnessReportModel(restored,
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><path d="M0 0L10 10"/></svg>');
+  const rows = bom.buildBomRows(restored);
+  const bomRow = rows.find(row => row.mpn === part.mpn);
+  assert.equal(bomRow.quantity, 40);
+  assert.equal(bomRow.unit, "mm");
+  assert.match(bom.serializeBomCsv(rows), /,HS-END,[^,]*,40,mm,W1,/);
+  assert.deepEqual(data.bomRows, rows);
+  const details = data.cables[0].additionalComponents[0];
+  assert.equal(details.quantityMode, "Per connector");
+  assert.equal(details.baseQuantity, 20);
+  assert.equal(details.calculatedQuantity, 40);
+  assert.equal(details.unit, "mm");
+  const expected = `Heat shrink, Item #${details.bomItemNumber}, 40 mm`;
+  assert.ok(report.renderHarnessReportHtml(data).includes(expected));
+  const document = pdf.buildHarnessPdfDocument(data);
+  const section = document.content.findIndex(node => node.text === "W1 Additional Components");
+  assert.ok(document.content[section + 1].table.body.some(row => row.some(cell => cell.text === expected)));
+});
+
 test("WireViz serialization emits standard fields and strips WireForm placement", () => {
-  const { cable } = projectWithCable();
-  const serialized = accessories.additionalComponentToWireViz(cable, {
+  const { project, cable } = projectWithCable();
+  const serialized = accessories.additionalComponentToWireViz(project, cable, {
     id: "ferrite-1",
     type: "Ferrite",
     subtype: "Clamp-on",
@@ -179,7 +289,7 @@ connections: []
   assert.equal(cable.additionalComponents[0].placement, undefined);
   assert.deepEqual(
     cable.additionalComponents.map((item) =>
-      accessories.additionalComponentToWireViz(cable, item),
+      accessories.additionalComponentToWireViz(candidate.project, cable, item),
     ),
     [
       { type: "Ferrite", manufacturer: "TDK", mpn: "ZCAT2035-0930", qty: 1 },
@@ -383,7 +493,7 @@ test("accessory validation identifies malformed data and affected cable", () => 
   assert.ok(issues.warnings.some((item) => item.includes("missing its type")));
   assert.ok(issues.warnings.some((item) => item.includes("made-up")));
   assert.equal(
-    accessories.additionalComponentToWireViz(cable, cable.additionalComponents[0]),
+    accessories.additionalComponentToWireViz(project, cable, cable.additionalComponents[0]),
     undefined,
   );
 });

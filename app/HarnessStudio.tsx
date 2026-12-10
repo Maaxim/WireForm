@@ -680,7 +680,7 @@ export function buildWireVizDocument(project: HarnessProject) {
     if (node.notes) cable.notes = node.notes;
     const additionalComponents = (node.additionalComponents ?? []).flatMap(
       (component) => {
-        const serialized = additionalComponentToWireViz(node, component);
+        const serialized = additionalComponentToWireViz(project, node, component);
         return serialized ? [serialized] : [];
       },
     );

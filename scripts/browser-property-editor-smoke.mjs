@@ -88,6 +88,9 @@ try {
   if (process.argv.includes("--revision-history")) {
     const { runRevisionHistoryChecks } = await import("./browser-revision-history-smoke.mjs");
     await runRevisionHistoryChecks({ command, evaluate, click, load, saved, readProject, waitFor, setValue, flush, output, exceptions });
+  } else if (process.argv.includes("--per-connector")) {
+    const { runPerConnectorChecks } = await import("./browser-per-connector-smoke.mjs");
+    await runPerConnectorChecks({ evaluate, click, load, saved, readProject, waitFor, setValue, flush, output, exceptions });
   } else if (process.argv.includes("--wireviz-output")) {
     const { runWireVizOutputChecks } = await import("./browser-wireviz-output-smoke.mjs");
     await runWireVizOutputChecks({ command, evaluate, click, load, saved, readProject, waitFor, setValue, flush, output, exceptions });

@@ -98,8 +98,8 @@ test("fixed and populated quantities use connector semantics", () => {
 });
 
 test("WireViz serialization strips internal IDs and WireForm notes", () => {
-  const { x1 } = connectorProject();
-  const fixed = accessories.additionalComponentToWireViz(x1, {
+  const { project, x1 } = connectorProject();
+  const fixed = accessories.additionalComponentToWireViz(project, x1, {
     id: "internal-only",
     type: "Secondary Lock / TPA",
     manufacturer: "Molex",
@@ -108,7 +108,7 @@ test("WireViz serialization strips internal IDs and WireForm notes", () => {
     unit: "pcs",
     notes: "WireForm-only assembly note",
   });
-  const populated = accessories.additionalComponentToWireViz(x1, {
+  const populated = accessories.additionalComponentToWireViz(project, x1, {
     id: "populated",
     type: "Cavity plug",
     qty: 1,
@@ -148,7 +148,7 @@ connections: []
   assert.equal(connector.additionalComponents[1].qtyMultiplier, "populated");
   assert.deepEqual(
     connector.additionalComponents.map((item) =>
-      accessories.additionalComponentToWireViz(connector, item),
+      accessories.additionalComponentToWireViz(candidate.project, connector, item),
     ),
     [
       {
