@@ -31,6 +31,7 @@ import {
   FileUp,
   FolderOpen,
   GitBranch,
+  History,
   ImagePlus,
   Images,
   Library,
@@ -58,6 +59,8 @@ import {
 } from "lucide-react";
 import YAML from "yaml";
 import { ProjectFilesDialog } from "./ProjectFilesDialog";
+import { RevisionHistoryView } from "./RevisionHistoryView";
+import { applyRevisionHistoryChange, REVISION_LENGTH, type RevisionHistoryChange } from "./revision-history";
 import { DocumentViewer, PdfDocumentContent } from "./ProjectFileViewer";
 import type { GeneratedPdfReport } from "./pdf-report";
 import { TopologyNotesLayer, type TopologyNotesHandle } from "./TopologyNotesLayer";
@@ -267,7 +270,9 @@ import {
 } from "./workspace-bounds";
 import { bindTopologyWheelZoom, scrollForZoomAnchor, topologyWheelZoom, viewportZoomAnchor, type ViewportZoomAnchor } from "./topology-zoom";
 import { HarnessSchematic, HarnessViewTabs } from "./HarnessSchematic";
-import { DEFAULT_REPORT_EXPORT_OPTIONS, shouldIncludeHarnessSchematic, type ReportExportOptions } from "./report-export-options";
+import {
+  DEFAULT_REPORT_EXPORT_OPTIONS, shouldIncludeHarnessSchematic, shouldIncludeRevisionHistory, type ReportExportOptions,
+} from "./report-export-options";
 
 interface ValidationResult {
   errors: string[];
@@ -481,6 +486,7 @@ function createStarterProject(): HarnessProject {
     projectId: "project-starter",
     title: "CAN Sensor Harness",
     revision: "A",
+    revisionHistory: [],
     company: "",
     notes: "",
     harnessImages: [],
@@ -940,6 +946,8 @@ export function HarnessStudio() {
   const [pendingPort, setPendingPort] = useState<PortRef | null>(null);
   const [zoom, setZoom] = useState(0.9);
   const [schematicView, setSchematicView] = useState(false);
+  const [revisionHistoryOpen, setRevisionHistoryOpen] = useState(false);
+  const topologyHidden = schematicView || revisionHistoryOpen;
   const [showGrid, setShowGrid] = useState(true);
   const [snapToGridEnabled, setSnapToGridEnabled] = useState(true);
   const [topologyNoteRects, setTopologyNoteRects] = useState<LayoutRect[]>([]);
@@ -987,7 +995,7 @@ export function HarnessStudio() {
   const [pdfPreview, setPdfPreview] = useState<{
     generated: GeneratedPdfReport;
     project: HarnessProject;
-    includeSchematic: boolean;
+    options: ReportExportOptions;
   } | null>(null);
   const pdfRequestRef = useRef<{ controller: AbortController; preview: boolean } | null>(null);
   const reportSettingsRef = useRef<HTMLDetailsElement>(null);
@@ -995,7 +1003,8 @@ export function HarnessStudio() {
   // across menu openings and project changes without touching project autosave.
   const [reportExportOptions, setReportExportOptions] = useState<ReportExportOptions>({ ...DEFAULT_REPORT_EXPORT_OPTIONS });
   const previewStale = pdfPreview !== null && (pdfPreview.project !== project ||
-    pdfPreview.includeSchematic !== shouldIncludeHarnessSchematic(reportExportOptions));
+    shouldIncludeHarnessSchematic(pdfPreview.options) !== shouldIncludeHarnessSchematic(reportExportOptions) ||
+    shouldIncludeRevisionHistory(pdfPreview.options) !== shouldIncludeRevisionHistory(reportExportOptions));
   const [onshapeExportOpen, setOnshapeExportOpen] = useState(false);
   const [onshapeLengthImport, setOnshapeLengthImport] = useState<{ file: OnshapeLengthFile; filename: string } | null>(null);
   const [onshapeWarningsAcknowledged, setOnshapeWarningsAcknowledged] =
@@ -1285,6 +1294,11 @@ export function HarnessStudio() {
     commitProject(next, message);
   };
 
+  const updateRevisionHistory = (change: RevisionHistoryChange) => {
+    const updated = applyRevisionHistoryChange(project, change);
+    if (updated !== project) commitProject({ ...project, ...updated }, "Revision history updated.");
+  };
+
   const copyPartIdentity = useCallback((componentId: string) => {
     const snapshot = extractPartIdentity(project, componentId);
     setIdentityClipboard(snapshot);
@@ -1475,6 +1489,7 @@ export function HarnessStudio() {
       setIdentityClipboard(null);
       setIdentityTargetId(null);
       setSchematicView(false);
+      setRevisionHistoryOpen(false);
       setAutosaveBlocked(false);
       setPendingPort(null);
       setDirty(markDirty);
@@ -1587,13 +1602,13 @@ export function HarnessStudio() {
         target?.tagName === "INPUT" ||
         target?.tagName === "TEXTAREA" ||
         target?.tagName === "SELECT";
+      if (revisionHistoryOpen && isEditing) return;
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "z") {
         event.preventDefault();
         if (event.shiftKey) redo();
         else undo();
       }
-      // The schematic edits presentation only; topology copy/delete stays in its view.
-      if (schematicView) return;
+      if (topologyHidden) return;
       if (
         !isEditing &&
         (event.metaKey || event.ctrlKey) &&
@@ -1645,7 +1660,8 @@ export function HarnessStudio() {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
-    schematicView,
+    topologyHidden,
+    revisionHistoryOpen,
     projectFilesOpen,
     pdfPreview,
     propertyEditorOpen,
@@ -2607,7 +2623,7 @@ export function HarnessStudio() {
       const generated = await generateHarnessPdf(report, undefined, options);
       if (signal.aborted) return;
       if (preview) {
-        setPdfPreview({ generated, project, includeSchematic: shouldIncludeHarnessSchematic(options) });
+        setPdfPreview({ generated, project, options });
         if (reportSettingsRef.current) reportSettingsRef.current.open = false;
         setNotice("PDF report preview ready.");
       } else {
@@ -3081,6 +3097,7 @@ export function HarnessStudio() {
   const changeWireVizOutputVisibility = (visible: boolean) => {
     if (!visible && outputActiveRef.current) {
       setSchematicView(false);
+      setRevisionHistoryOpen(false);
     }
     outputActiveRef.current = false;
     setShowWireVizOutput(visible);
@@ -3236,6 +3253,9 @@ export function HarnessStudio() {
               <label><input type="checkbox" checked={shouldIncludeHarnessSchematic(reportExportOptions)}
                 disabled={reportExporting || pdfExporting}
                 onChange={(event) => { const includeHarnessSchematic = event.target.checked; setReportExportOptions(previous => ({ ...previous, includeHarnessSchematic })); }} />Include Harness Schematic</label>
+              <label><input type="checkbox" checked={shouldIncludeRevisionHistory(reportExportOptions)}
+                disabled={reportExporting || pdfExporting}
+                onChange={(event) => { const includeRevisionHistory = event.target.checked; setReportExportOptions(previous => ({ ...previous, includeRevisionHistory })); }} />Include Revision History</label>
               {pdfExporting && <p role="status">Generating PDF report…</p>}
               {pdfError && <p role="alert">{pdfError}</p>}
               <div className="report-export-actions">
@@ -3275,7 +3295,7 @@ export function HarnessStudio() {
           <button
             className="icon-button"
             onClick={copySelection}
-            disabled={schematicView || selectedIds.length === 0}
+            disabled={topologyHidden || selectedIds.length === 0}
             aria-label="Copy selected components"
             title="Copy selected components (⌘/Ctrl+C)"
           >
@@ -3284,7 +3304,7 @@ export function HarnessStudio() {
           <button
             className="icon-button"
             onClick={pasteSelection}
-            disabled={schematicView || !hasClipboard}
+            disabled={topologyHidden || !hasClipboard}
             aria-label="Paste copied components"
             title="Paste copied components (⌘/Ctrl+V)"
           >
@@ -3352,7 +3372,7 @@ export function HarnessStudio() {
       <div className="workspace"
         onClickCapture={() => { outputActiveRef.current = false; }}
         onFocusCapture={() => { outputActiveRef.current = false; }}>
-        <aside className="palette-panel" hidden={schematicView}>
+        <aside className="palette-panel" hidden={topologyHidden}>
           <div className="panel-heading">
             <div>
               <span className="eyebrow">Build</span>
@@ -3395,6 +3415,12 @@ export function HarnessStudio() {
               <strong>Harness images</strong>
               <small>Project documentation photos</small>
             </span>
+          </button>
+
+          <button type="button" className="harness-notes-button" onClick={() => setRevisionHistoryOpen(true)}
+            data-testid="open-revision-history">
+            <History size={17} />
+            <span><strong>Revision History</strong><small>Harness revision records</small></span>
           </button>
 
           <button className="harness-notes-button" onClick={() => setProjectFilesOpen(true)}
@@ -3457,7 +3483,7 @@ export function HarnessStudio() {
           </button>
         </aside>
 
-        <section className="canvas-section" hidden={schematicView}>
+        <section className="canvas-section" hidden={topologyHidden}>
           <div className="canvas-toolbar">
             <div className="canvas-context">
               <span className="status-dot" />
@@ -4066,7 +4092,10 @@ export function HarnessStudio() {
           onTopology={() => setSchematicView(false)} onUndo={undo} onRedo={redo}
           canUndo={historyState.canUndo} canRedo={historyState.canRedo} />}
 
-        <aside className="inspector-panel" hidden={schematicView}>
+        {revisionHistoryOpen && <RevisionHistoryView revision={project.revision} revisionHistory={project.revisionHistory}
+          onChange={updateRevisionHistory} onBack={() => setRevisionHistoryOpen(false)} />}
+
+        <aside className="inspector-panel" hidden={topologyHidden}>
           <div className="panel-heading inspector-heading">
             <div>
               <span className="eyebrow">Inspect</span>
@@ -4251,6 +4280,7 @@ export function HarnessStudio() {
                       <Field label="Revision">
                         <input
                           value={project.revision}
+                          maxLength={REVISION_LENGTH}
                           onChange={(event) =>
                             updateProject((draft) => {
                               draft.revision = event.target.value;

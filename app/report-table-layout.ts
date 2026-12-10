@@ -13,6 +13,7 @@ export interface ReportColumnLayout {
 export interface PdfColumnMeasurement {
   heading: string;
   values: ReadonlyArray<string | number>;
+  boldValues?: readonly boolean[];
   layout: ReportColumnLayout;
 }
 
@@ -150,10 +151,12 @@ export function calculatePdfColumnWidths(
   const measure = options.metrics?.width ?? estimatePdfTextWidth;
   const measuredWidths: number[] = [];
   const preferredWidths = columns.map((column) => {
-    const measured = Math.max(
-      ...String(column.heading).split(/\r?\n/).map(line => measure(line, fontSize, true)),
-      ...column.values.flatMap((value) => String(value).split(/\r?\n/).map(line => measure(line, fontSize, false))),
-    );
+    let measured = Math.max(...column.heading.split(/\r?\n/).map(line => measure(line, fontSize, true)));
+    column.values.forEach((value, index) => {
+      for (const line of String(value).split(/\r?\n/)) {
+        measured = Math.max(measured, measure(line, fontSize, column.boldValues?.[index] ?? false));
+      }
+    });
     measuredWidths.push(measured + cellPadding + (column.layout.visualWidth ?? 0));
     const { min, max } = limits(column.layout);
     return Math.max(

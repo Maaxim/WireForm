@@ -66,7 +66,8 @@ import {
 import { getEffectiveBundleConductorLength } from "./bundle-conductors.ts";
 import { buildHarnessSchematicScene, renderSchematicSvg, SCHEMATIC_LOCATION_NOTE, type HarnessSchematicScene } from "./schematic-scene.ts";
 import type { PlacedSchematicAnnotation } from "./schematic-scene.ts";
-import { shouldIncludeHarnessSchematic, type ReportExportOptions } from "./report-export-options.ts";
+import { shouldIncludeHarnessSchematic, shouldIncludeRevisionHistory, type ReportExportOptions } from "./report-export-options.ts";
+import { buildReportRevisionHistory, REVISION_HISTORY_COLUMNS, type ReportRevisionHistoryEntry } from "./revision-history-report.ts";
 import { requireValidPurchasedAssemblies, manufacturingProject, isFactoryConnectorLock } from "./purchased-assemblies.ts";
 import { addPurchasedAssemblyCallouts, addPurchasedAssemblyDiagramSvg, buildPurchasedAssemblyReport, PURCHASED_ASSEMBLY_COLUMNS, type ReportPurchasedAssembly } from "./purchased-assembly-report.ts";
 import {
@@ -202,6 +203,7 @@ export interface HarnessReportModel {
   purchasedAssemblies?: ReportPurchasedAssembly[];
   assemblyAccessories?: Pick<ReportCable, "designator" | "additionalComponents">[];
   project: ReportProjectMetadata;
+  revisionHistory: ReportRevisionHistoryEntry[];
   diagramSvg: string;
   schematic: HarnessSchematicScene;
   connectionMapping: ReportConnectionMappingRow[];
@@ -932,6 +934,7 @@ export function buildHarnessReportModel(
       company: project.company,
       notes: project.notes ?? "",
     },
+    revisionHistory: buildReportRevisionHistory(project),
     diagramSvg: addPurchasedAssemblyDiagramSvg(manufacturingDiagram, schematic),
     schematic,
     connectionMapping: buildConnectionMappingRows(manufacturing),
@@ -956,6 +959,7 @@ interface TableColumn<Row> {
   heading: string;
   value: (row: Row, index: number) => string | number;
   render?: (row: Row, index: number) => string;
+  bold?: (row: Row, index: number) => boolean;
   optional?: boolean;
   numeric?: boolean;
   className?: string;
@@ -1010,10 +1014,9 @@ function renderTable<Row>(
             ]
               .filter(Boolean)
               .join(" ");
+            const cell = value === "" ? '<span class="muted">—</span>' : column.render?.(row, index) ?? escapeHtml(value);
             return `<td${className ? ` class="${escapeHtml(className)}"` : ""}>${
-              value === ""
-                ? '<span class="muted">—</span>'
-                : column.render?.(row, index) ?? escapeHtml(value)
+              column.bold?.(row, index) ? `<strong>${cell}</strong>` : cell
             }</td>`;
           })
           .join("")}</tr>`,
@@ -1429,6 +1432,7 @@ function cableConductorsSection(cable: ReportCable) {
 }
 
 const REPORT_CSS = `
+.report-revision-identifier{display:inline-block;width:max-content;max-width:18ch;white-space:pre-wrap;overflow-wrap:anywhere}
 .cable-additional-components h3 span{font-weight:bold}
 :root{color-scheme:light;font-family:Inter,Segoe UI,Arial,sans-serif;color:#17212b;background:#fff;font-size:14px}
 *{box-sizing:border-box}body{margin:0;background:#eef1f3}header,main{width:min(1500px,calc(100% - 32px));margin:0 auto}header{padding:32px 0 20px}main{padding-bottom:48px}h1{font-size:2rem;margin:0 0 8px;letter-spacing:-.02em}h2{font-size:1.45rem;margin:0 0 16px;border-bottom:2px solid #1f6f78;padding-bottom:8px}h3{font-size:1.15rem;margin:0 0 14px}h3 span{font-weight:400;color:#62717d;margin-left:8px}h4{margin:18px 0 8px}.subtitle{color:#52616d;margin:0}.report-section,.connector-card{background:#fff;border:1px solid #ccd4d9;border-radius:8px;padding:20px;margin:0 0 20px;box-shadow:0 1px 3px #14212b12}.toc{background:#f7f9fa;border:1px solid #d8dfe3;border-radius:6px;padding:12px 16px;margin-top:20px}.toc strong{margin-right:12px}.toc a{color:#125d67;margin-right:14px}.metadata{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:18px 0}.metadata.compact{margin:0;align-content:start}.metadata div{border-left:3px solid #86a8ad;padding-left:9px}.metadata dt{font-size:.72rem;text-transform:uppercase;letter-spacing:.06em;color:#667783}.metadata dd{margin:2px 0 0;font-weight:600}.diagram{overflow:auto;text-align:center;background:#fff}.diagram svg{display:block;max-width:100%;height:auto;margin:0 auto}.connector-overview{display:grid;grid-template-columns:minmax(260px,1fr) auto;gap:20px;align-items:start}figure{margin:0}figure img{display:block;max-width:260px;max-height:180px;width:auto;height:auto;border:1px solid #d6dde1;border-radius:5px}figcaption{font-size:.75rem;color:#6c7880;margin-top:4px;max-width:260px}.cable-components{margin-top:18px;padding-top:16px;border-top:1px solid #dce3e6}.cable-components h3{margin-bottom:8px}.table-wrap{overflow-x:auto;max-width:100%}table{width:100%;border-collapse:collapse;font-size:.86rem}.report-table{table-layout:auto}.report-col-compact{width:1%}.report-col-content{width:1%}.report-col-flex{width:auto}.report-nowrap{white-space:nowrap;overflow-wrap:normal}.report-prefer-nowrap{white-space:nowrap;overflow-wrap:normal}.report-col-flex{overflow-wrap:anywhere}th,td{border:1px solid #d5dce0;padding:7px 8px;text-align:left;vertical-align:top;white-space:pre-wrap;overflow-wrap:anywhere}th{background:#e9eff1;color:#253640;font-size:.76rem;text-transform:uppercase;letter-spacing:.035em}th.report-nowrap,td.report-nowrap,th.report-prefer-nowrap,td.report-prefer-nowrap{white-space:nowrap;overflow-wrap:normal}tbody tr:nth-child(even){background:#f8fafb}.number{text-align:right;font-variant-numeric:tabular-nums}.muted,.empty{color:#74818a}.notes,.harness-notes{white-space:pre-wrap;background:#f7f9fa;border-left:3px solid #89aeb3;padding:9px 11px}.harness-notes{margin:0;line-height:1.55}.wire-color-value{display:inline-flex;align-items:center;gap:6px;max-width:100%;white-space:nowrap}.wire-color-swatch{display:inline-block;flex:0 0 auto;width:38px;height:12px;border:1px solid #66777e;border-radius:3px;box-shadow:0 0 0 1px #ffffffbf inset}.report-footer{font-size:.78rem;color:#64737d;text-align:center;margin-top:28px}
@@ -1754,6 +1758,13 @@ export function renderHarnessReportHtml(model: HarnessReportModel, options: Repo
   const projectMetadata =
     metadataItem("Revision", model.project.revision) +
     metadataItem("Company", model.project.company);
+  const includeRevisionHistory = shouldIncludeRevisionHistory(options) && model.revisionHistory.length > 0;
+  const revisionHistorySection = includeRevisionHistory
+    ? `<section class="report-section" id="revision-history"><h2>Revision History</h2>${renderTable(model.revisionHistory, [
+        { ...REVISION_HISTORY_COLUMNS[0], render: row => `<span class="report-revision-identifier">${escapeHtml(row.revision)}</span>` },
+        ...REVISION_HISTORY_COLUMNS.slice(1),
+      ], "", "revision-history-table")}</section>`
+    : "";
   const detailedConnectors = model.connectors.filter(
     (connector) => !connector.compact,
   );
@@ -1774,9 +1785,10 @@ export function renderHarnessReportHtml(model: HarnessReportModel, options: Repo
 <h1>${escapeHtml(title)}</h1>
 <p class="subtitle">WireForm harness engineering report</p>
 ${projectMetadata ? `<dl class="metadata">${projectMetadata}</dl>` : ""}
-<nav class="toc" aria-label="Report contents"><strong>Contents</strong><a href="#diagram">Diagram</a>${includeHarnessSchematic ? '<a href="#harness-schematic">Harness schematic</a>' : ""}<a href="#connection-mapping">Connection mapping</a><a href="#connectors">Connectors</a><a href="#cables">Cables / wires</a><a href="#twisted-pairs">Twisted pairs</a><a href="#terminations">Terminations</a><a href="#bom">BOM</a>${notesLink}${imagesLink}</nav>
+<nav class="toc" aria-label="Report contents"><strong>Contents</strong>${includeRevisionHistory ? '<a href="#revision-history">Revision history</a>' : ""}<a href="#diagram">Diagram</a>${includeHarnessSchematic ? '<a href="#harness-schematic">Harness schematic</a>' : ""}<a href="#connection-mapping">Connection mapping</a><a href="#connectors">Connectors</a><a href="#cables">Cables / wires</a><a href="#twisted-pairs">Twisted pairs</a><a href="#terminations">Terminations</a><a href="#bom">BOM</a>${notesLink}${imagesLink}</nav>
 </header>
 <main>
+${revisionHistorySection}
 <section class="report-section" id="diagram"><h2>Harness Diagram</h2><div class="diagram">${model.diagramSvg}</div></section>
 ${includeHarnessSchematic ? renderSchematicReportSection(model.schematic) : ""}
 ${connectionMappingSection}

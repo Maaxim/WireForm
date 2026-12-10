@@ -85,7 +85,10 @@ try {
   await command("Emulation.setDeviceMetricsOverride", { width: 1700, height: 1050, deviceScaleFactor: 1, mobile: false });
   await command("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: output });
   await saved(); await evaluate("window.confirm=()=>true");
-  if (process.argv.includes("--wireviz-output")) {
+  if (process.argv.includes("--revision-history")) {
+    const { runRevisionHistoryChecks } = await import("./browser-revision-history-smoke.mjs");
+    await runRevisionHistoryChecks({ command, evaluate, click, load, saved, readProject, waitFor, setValue, flush, output, exceptions });
+  } else if (process.argv.includes("--wireviz-output")) {
     const { runWireVizOutputChecks } = await import("./browser-wireviz-output-smoke.mjs");
     await runWireVizOutputChecks({ command, evaluate, click, load, saved, readProject, waitFor, setValue, flush, output, exceptions });
   } else if (process.argv.includes("--pdf-report-preview")) {

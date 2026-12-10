@@ -15,7 +15,7 @@ const annotation = (scene, id) => scene.annotations.find(annotation => annotatio
 const nodes = (value, predicate) => !value || typeof value !== "object" ? [] : [...(predicate(value) ? [value] : []), ...Object.values(value).flatMap(child => nodes(child, predicate))];
 
 test("report visibility defaults omit the schematic while explicit preferences are preserved", () => {
-  assert.deepEqual(DEFAULT_REPORT_EXPORT_OPTIONS, { includeHarnessSchematic: false });
+  assert.equal(DEFAULT_REPORT_EXPORT_OPTIONS.includeHarnessSchematic, false);
   assert.equal(shouldIncludeHarnessSchematic(), false); assert.equal(shouldIncludeHarnessSchematic({}), false);
   assert.equal(shouldIncludeHarnessSchematic({ includeHarnessSchematic: undefined }), false);
   assert.equal(shouldIncludeHarnessSchematic({ includeHarnessSchematic: false }), false);

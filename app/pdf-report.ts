@@ -34,7 +34,8 @@ import { PURCHASED_ASSEMBLY_COLUMNS } from "./purchased-assembly-report.ts";
 import { ADDITIONAL_COMPONENT_ENTRY_COLUMN } from "./report-additional-components.ts";
 import { renderSchematicSvg, SCHEMATIC_LOCATION_NOTE, type HarnessSchematicScene, type PlacedSchematicAnnotation } from "./schematic-scene.ts";
 import type { Bounds } from "./workspace-bounds.ts";
-import { shouldIncludeHarnessSchematic, type ReportExportOptions } from "./report-export-options.ts";
+import { shouldIncludeHarnessSchematic, shouldIncludeRevisionHistory, type ReportExportOptions } from "./report-export-options.ts";
+import { REVISION_HISTORY_COLUMNS } from "./revision-history-report.ts";
 import {
   PDF_COLORS,
   PDF_STYLES,
@@ -67,6 +68,7 @@ interface PdfColumn<Row> {
   value: (row: Row, index: number) => string | number;
   measureValue?: (row: Row, index: number) => string | number;
   cell?: (row: Row, index: number, context: PdfCellContext) => Content;
+  bold?: (row: Row, index: number) => boolean;
   optional?: boolean;
   numeric?: boolean;
   layout: ReportColumnLayout;
@@ -209,6 +211,7 @@ function table<Row>(
   columns: ReadonlyArray<PdfColumn<Row>>,
   emptyMessage: string,
   context: PdfTableContext,
+  { allowRowBreaks = false, bottomMargin = 10 } = {},
 ): Content {
   if (!rows.length) return { text: emptyMessage, style: "empty", margin: [0, 2, 0, 8] };
   const visible = columns.filter(
@@ -221,6 +224,7 @@ function table<Row>(
       values: rows.map((row, index) =>
         (column.measureValue ?? column.value)(row, index),
       ),
+      boldValues: column.bold && rows.map(column.bold),
       layout: column.layout,
     })),
     getPdfTableContentWidth(visible.length, context.orientation, context, context.width),
@@ -244,6 +248,7 @@ function table<Row>(
           : {
               text: text(value),
               style: "tableCell",
+              ...(column.bold?.(row, index) ? { bold: true } : {}),
               alignment: column.numeric ? "right" : "left",
               ...(allocation.noWrap[columnIndex] ? { noWrap: true } : {}),
               ...(value === "" ? { color: PDF_COLORS.muted } : {}),
@@ -251,20 +256,20 @@ function table<Row>(
       }),
     ),
   ];
-  const prepared = preparePdfTableRows(body, allocation.widths, context);
+  const prepared = allowRowBreaks ? undefined : preparePdfTableRows(body, allocation.widths, context);
   return {
     table: {
       headerRows: 1,
-      keepWithHeaderRows: 1,
-      dontBreakRows: true,
+      keepWithHeaderRows: allowRowBreaks ? 0 : 1,
+      dontBreakRows: !allowRowBreaks,
       widths: allocation.widths,
-      body: prepared.body,
+      body: prepared?.body ?? body,
     },
-    layout: prepared.body.length === body.length ? PDF_TABLE_LAYOUT : {
+    layout: !prepared || prepared.body.length === body.length ? PDF_TABLE_LAYOUT : {
       ...PDF_TABLE_LAYOUT,
       fillColor: (row: number) => prepared.sourceRows[row] === 0 ? PDF_COLORS.accentLight : prepared.sourceRows[row] % 2 === 0 ? PDF_COLORS.row : null,
     },
-    margin: [0, 0, 0, 10],
+    margin: bottomMargin ? [0, 0, 0, bottomMargin] : undefined,
   };
 }
 
@@ -965,10 +970,16 @@ const BOM_COLUMNS: Array<PdfColumn<BomRow>> = [
   },
 ];
 
-function cover(model: HarnessReportModel, context: PdfTableContext): Content[] {
+function reportIntroduction(model: HarnessReportModel, context: PdfTableContext, options: PdfRenderOptions): Content[] {
   const title = clean(model.project.title) || "Untitled Harness";
+  const showHistory = shouldIncludeRevisionHistory(options) && model.revisionHistory.length > 0;
+  const sourceNote: Content = {
+    text: "This report is generated documentation. The .wireform.json project remains the authoritative editable source.",
+    style: "smallText",
+    margin: showHistory ? [0, 0, 0, 10] : [0, 30, 0, 0],
+  };
   return [
-    { text: "WIREFORM", style: "coverSubtitle", margin: [0, 70, 0, 16] },
+    { text: "WIREFORM", style: "coverSubtitle", margin: [0, showHistory ? 0 : 70, 0, 16] },
     { text: title, style: "coverTitle", margin: [0, 0, 0, 8] },
     { text: "Wiring Harness Engineering Report", fontSize: 16, color: PDF_COLORS.muted, margin: [0, 0, 0, 18] },
     {
@@ -977,16 +988,19 @@ function cover(model: HarnessReportModel, context: PdfTableContext): Content[] {
       ],
       margin: [0, 0, 0, 24],
     },
+    ...(showHistory ? [sourceNote] : []),
     metadataTable([
       ["Project / Harness", title],
       ["Company", model.project.company],
       ["Revision", model.project.revision],
     ], context),
-    {
-      text: "This report is generated documentation. The .wireform.json project remains the authoritative editable source.",
-      style: "smallText",
-      margin: [0, 30, 0, 0],
-    },
+    ...(showHistory ? [
+      heading("Revision History"),
+      // The first description can flow from the space below the report metadata.
+      // The diagram already starts on a new page. Omit trailing table space
+      // so it cannot produce a blank page when the last revision fills a page.
+      table(model.revisionHistory, REVISION_HISTORY_COLUMNS, "", context, { allowRowBreaks: true, bottomMargin: 0 }),
+    ] : [sourceNote]),
   ];
 }
 
@@ -1104,7 +1118,7 @@ export function buildHarnessPdfDocument(
   const headerTitle = `${title} — Wiring Harness Report${revision ? ` — Rev ${revision}` : ""}`;
   const portrait: PdfTableContext = { orientation: "portrait", pageSize: options.pageSize, pageMargins: options.pageMargins, fontMetrics: options.fontMetrics };
   const landscape: PdfTableContext = { ...portrait, orientation: "landscape" };
-  const content: Content[] = [...cover(model, portrait)];
+  const content: Content[] = reportIntroduction(model, portrait, options);
   const diagramLayout = choosePdfDiagramLayout(model.diagramSvg, options);
 
   content.push({

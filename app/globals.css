@@ -287,6 +287,7 @@ select:focus-visible {
 .palette-panel {
   padding: 18px 16px 14px;
   border-right: 1px solid var(--line);
+  overflow-y: auto;
 }
 
 .inspector-panel {
@@ -545,6 +546,26 @@ select:focus-visible {
 .harness-view-tabs button { padding: 6px 8px; background: transparent; color: var(--muted); border: 1px solid transparent; border-radius: 4px; font-size: 11px; cursor: pointer; }
 .harness-view-tabs button[aria-pressed="true"] { color: var(--teal); background: var(--teal-soft); border-color: var(--line); font-weight: 700; }
 .harness-schematic { display: grid; grid-column: 1 / -1; grid-template-rows: auto minmax(0, 1fr) auto; min-width: 0; min-height: 0; background: var(--canvas); color: var(--ink); }
+.revision-history-view { display: grid; grid-column: 1 / -1; grid-template-rows: auto minmax(0, 1fr); min-width: 0; min-height: 0; background: var(--canvas); }
+.revision-history-toolbar { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
+.revision-history-toolbar h2 { flex: 1; margin: 0; font-size: 15px; }
+.revision-history-toolbar .secondary-button { display: inline-flex; align-items: center; gap: 6px; }
+.revision-history-content { overflow: auto; padding: 0 16px 16px; }
+.revision-history-status, .revision-history-error { margin: 12px 0; overflow-wrap: anywhere; font-size: 12px; }
+.revision-history-error { color: #a03531; }
+.revision-history-grid { width: 100%; table-layout: fixed; border-collapse: collapse; background: var(--panel); font-size: 12px; }
+.revision-history-grid col:nth-child(1), .revision-history-grid col:nth-child(4), .revision-history-grid col:nth-child(5) { width: 13%; }
+.revision-history-grid col:nth-child(2) { width: 135px; }
+.revision-history-grid col:nth-child(6) { width: 184px; }
+.revision-history-grid th, .revision-history-grid td { padding: 8px; border: 1px solid var(--line); text-align: left; vertical-align: top; white-space: pre-wrap; overflow-wrap: anywhere; }
+.revision-history-grid th { background: #e9f0ef; }
+.revision-history-grid tr[data-current="true"] { background: var(--teal-soft); }
+.revision-history-grid input:not([type="checkbox"]), .revision-history-grid textarea { width: 100%; min-width: 0; padding: 6px 8px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); color: inherit; font: inherit; }
+.revision-history-grid textarea { min-height: 3lh; field-sizing: content; resize: vertical; }
+.revision-history-current { display: block; margin-top: 3px; color: var(--teal); font-size: 10px; font-weight: 700; }
+.revision-history-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+.revision-history-current-option { display: flex; align-items: center; gap: 6px; }
+.revision-history-current-option input { accent-color: var(--teal); }
 .schematic-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); background: var(--panel); }
 .schematic-actions { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
 .schematic-actions button { display: inline-flex; align-items: center; gap: 5px; padding: 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); color: var(--ink); font-size: 11px; cursor: pointer; }

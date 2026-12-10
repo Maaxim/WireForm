@@ -2,7 +2,10 @@ import { normalizeProjectAttachments } from "./project-files.ts";
 import { readOptionalNonNegativeNumber } from "./numeric-property.ts";
 import { normalizeSchematicLayout, type HarnessSchematicLayout } from "./schematic-layout.ts";
 import { normalizeTopologyNotes, validateTopologyNotes, type TopologyStickyNote } from "./topology-notes.ts";
+import { normalizeRevisionHistory, REVISION_LENGTH, type RevisionHistoryState } from "./revision-history.ts";
+import { isUuidV4 } from "./uuid.ts";
 export type { TopologyStickyNote } from "./topology-notes.ts";
+export { isUuidV4, UUID_V4_PATTERN } from "./uuid.ts";
 
 export const PROJECT_SCHEMA_VERSION = 5 as const;
 export const PROJECT_FILE_FORMAT = "wireform-project";
@@ -183,11 +186,10 @@ export interface TwistedPair {
   note?: string;
 }
 
-export interface HarnessProject {
+export interface HarnessProject extends RevisionHistoryState {
   schemaVersion: typeof PROJECT_SCHEMA_VERSION;
   projectId: string;
   title: string;
-  revision: string;
   company: string;
   notes: string;
   harnessImages: HarnessImage[];
@@ -275,13 +277,6 @@ function createId(prefix: string) {
   return `${prefix}-${Date.now().toString(36)}-${Math.random()
     .toString(36)
     .slice(2, 10)}`;
-}
-
-export const UUID_V4_PATTERN =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-
-export function isUuidV4(value: unknown): value is string {
-  return typeof value === "string" && UUID_V4_PATTERN.test(value);
 }
 
 /** Creates an unprefixed, cryptographically secure UUID for a physical conductor. */
@@ -774,6 +769,7 @@ export function createEmptyProject(title = "Untitled Harness"): HarnessProject {
     projectId: createId("project"),
     title,
     revision: "A",
+    revisionHistory: [],
     company: "",
     notes: "",
     harnessImages: [],
@@ -1068,7 +1064,8 @@ export function normalizeProject(value: unknown): ParsedProjectFile {
     schemaVersion: PROJECT_SCHEMA_VERSION,
     projectId: textValue(rawProject.projectId, createId("project"), 240),
     title: textValue(rawProject.title, "Untitled Harness", 500),
-    revision: textValue(rawProject.revision, "", 160),
+    revision: textValue(rawProject.revision, "", REVISION_LENGTH),
+    revisionHistory: normalizeRevisionHistory(rawProject.revisionHistory),
     company: textValue(rawProject.company, "", 500),
     notes: textValue(rawProject.notes, "", MAX_TEXT),
     harnessImages: normalizeHarnessImages(rawProject.harnessImages),
@@ -1106,6 +1103,7 @@ export function parseProjectFile(text: string): ParsedProjectFile {
 
 export function serializeProjectFile(project: HarnessProject) {
   validateTopologyNotes(project.topologyNotes);
+  normalizeRevisionHistory(project.revisionHistory);
   for (const component of project.components) {
     if (CABLE_KINDS.includes(component.kind)) readOptionalNonNegativeNumber(component.insulationThicknessMm, `${component.designator} Insulation Thickness`);
   }
