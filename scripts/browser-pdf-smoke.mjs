@@ -169,7 +169,7 @@ if (mode === "large") {
         { id: 'to-' + index, from: { nodeId: wire.id, portId: 'wire:1', side: 'right' }, to: { nodeId: target.id, portId: 'pin:' + pin, side: 'left' }, termination: { contact: { manufacturer: 'TE', mpn: 'CONTACT-' + (index % 3 + 1) }, seal: { manufacturer: 'TE', mpn: 'SEAL-' + (index % 2 + 1) }, stripLength: '5 mm', tooling: 'Hand tool ' + (index % 3 + 1) } }
       ];
     });
-    project.twistedPairs = Array.from({ length: 6 }, (_, index) => ({ id: 'tp-' + (index + 1), designator: 'TP' + (index + 1), members: [wires[index * 2].id, wires[index * 2 + 1].id], twistPitchMm: 25 + index, twistDirection: index % 2 ? 'S' : 'Z', note: 'Differential pair ' + (index + 1) }));
+    project.twistedPairs = Array.from({ length: 6 }, (_, index) => ({ id: 'tp-' + (index + 1), designator: 'TP' + (index + 1), members: [wires[index * 2].id, wires[index * 2 + 1].id], twistPitch: { mode: "nominal", value: 25 + index }, twistDirection: index % 2 ? 'S' : 'Z', note: 'Differential pair ' + (index + 1) }));
     const svg = '<svg width="1000pt" height="360pt" viewBox="0 0 1000 360" xmlns="http://www.w3.org/2000/svg"><rect x="2" y="2" width="996" height="356" fill="white" stroke="#17212b"/><text x="500" y="45" text-anchor="middle" font-family="Roboto" font-size="24">Production Harness µ Ω ± ×</text>' + wires.map((wire, index) => '<line x1="100" y1="' + (75 + index * 20) + '" x2="900" y2="' + (75 + index * 20) + '" stroke="' + (index % 2 ? '#2574a9' : '#1f6f78') + '" stroke-width="2"/><text x="70" y="' + (79 + index * 20) + '" font-size="11">' + wire.designator + '</text>').join('') + '</svg>';
     const report = reportModule.buildHarnessReportModel(project, svg);
     const html = reportModule.renderHarnessReportHtml(report);

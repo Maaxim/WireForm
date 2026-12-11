@@ -72,6 +72,8 @@ import { applyOnshapeLengths } from "./onshape-length-import";
 import { Field } from "./EditorField";
 import { WireColorEditor, WireColorSwatch } from "./WireColorEditor";
 import { OptionalNumberPropertyEditor, WireGaugeEditor } from "./PropertyValueEditors";
+import { TwistPitchEditor } from "./TwistPitchEditor";
+import { formatTwistPitchMm } from "./twist-pitch";
 import { INSULATION_THICKNESS_HELP } from "./insulation-thickness";
 import { isOptionalNonNegativeNumber } from "./numeric-property";
 import { PropertyEditorDialog } from "./PropertyEditorDialog";
@@ -3820,8 +3822,8 @@ export function HarnessStudio() {
                           >
                             <Combine size={10} />
                             {twistedPair.designator || "Twisted pair"}
-                            {twistedPair.twistPitchMm !== undefined
-                              ? ` · ${twistedPair.twistPitchMm} mm`
+                            {twistedPair.twistPitch
+                              ? ` · ${formatTwistPitchMm(twistedPair.twistPitch)}`
                               : ""}
                           </span>
                         )}
@@ -4428,21 +4430,9 @@ export function HarnessStudio() {
                         );
                       })}
                     </div>
+                    <TwistPitchEditor key={selectedTwistedPair.id} value={selectedTwistedPair.twistPitch}
+                      onChange={twistPitch => updateTwistedPair(selectedTwistedPair.id, { twistPitch })} />
                     <div className="field-row">
-                      <Field label="Twist pitch" hint="mm">
-                        <input
-                          type="number"
-                          min={0}
-                          step="any"
-                          value={selectedTwistedPair.twistPitchMm ?? ""}
-                          onChange={(event) =>
-                            updateTwistedPair(selectedTwistedPair.id, {
-                              twistPitchMm: optionalNumber(event.target.value),
-                            })
-                          }
-                          placeholder="Optional"
-                        />
-                      </Field>
                       <Field label="Direction">
                         <div className="select-wrap">
                           <select
@@ -4960,23 +4950,9 @@ export function HarnessStudio() {
                                   )
                                   .join(" + ")}
                               </p>
+                              <TwistPitchEditor value={pair.twistPitch}
+                                onChange={twistPitch => updateTwistedPair(pair.id, { twistPitch })} />
                               <div className="field-row">
-                                <Field label="Twist pitch" hint="mm">
-                                  <input
-                                    type="number"
-                                    min={0}
-                                    step="any"
-                                    value={pair.twistPitchMm ?? ""}
-                                    onChange={(event) =>
-                                      updateTwistedPair(pair.id, {
-                                        twistPitchMm: optionalNumber(
-                                          event.target.value,
-                                        ),
-                                      })
-                                    }
-                                    placeholder="Optional"
-                                  />
-                                </Field>
                                 <Field label="Direction">
                                   <div className="select-wrap">
                                     <select

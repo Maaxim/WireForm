@@ -20,6 +20,7 @@ import {
 import { cloneConnectorShieldTerminationsWithNewIds } from "./connector-shields.ts";
 import { remapBundleConductorLengthOverrides } from "./bundle-conductors.ts";
 import { readOptionalNonNegativeNumber } from "./numeric-property.ts";
+import { normalizeTwistPitch, twistPitchIssue } from "./twist-pitch.ts";
 
 export const LIBRARY_COLLECTION_SCHEMA_VERSION = 1 as const;
 export const LIBRARY_FILE_FORMAT = "wireviz-gui-component-library";
@@ -285,12 +286,12 @@ function normalizedTemplate(
             : [];
         });
         if (members.length !== 2) return [];
-        const pitch = Number(pair.twistPitchMm);
+        const twistPitch = normalizeTwistPitch(pair.twistPitch, pair.twistPitchMm);
         return [{
           id: textValue(pair.id, `template-pair-${pairIndex + 1}`, 240),
           designator: textValue(pair.designator, `TP${pairIndex + 1}`, 160),
           members,
-          ...(Number.isFinite(pitch) && pitch > 0 ? { twistPitchMm: pitch } : {}),
+          ...(twistPitch && (pair.twistPitch !== undefined || !twistPitchIssue(twistPitch)) ? { twistPitch } : {}),
           twistDirection:
             pair.twistDirection === "S" || pair.twistDirection === "Z"
               ? pair.twistDirection

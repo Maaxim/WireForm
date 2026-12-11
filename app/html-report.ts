@@ -40,6 +40,7 @@ import {
   getWireColorDisplay,
 } from "./wire-colors.ts";
 import { addTwistedPairAnnotations } from "./diagram-annotations.ts";
+import { formatTwistPitchMm } from "./twist-pitch.ts";
 import {
   findTwistedPairForBundleConductor,
   findTwistedPairForWire,
@@ -631,8 +632,7 @@ function buildTwistedPairs(project: HarnessProject): ReportTwistedPair[] {
         wireAColor: wireA?.colorCode ?? "",
         wireB: wireB?.displayName ?? "Missing member",
         wireBColor: wireB?.colorCode ?? "",
-        pitch:
-          pair.twistPitchMm === undefined ? "" : `${pair.twistPitchMm} mm`,
+        pitch: formatTwistPitchMm(pair.twistPitch),
         direction:
           pair.twistDirection === "S" || pair.twistDirection === "Z"
             ? pair.twistDirection

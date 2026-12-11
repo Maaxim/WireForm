@@ -3,7 +3,8 @@ import { getBundleConductorLengthOverride, getEffectiveBundleConductorLength, wi
 import { parseLengthMeters } from "./length.ts";
 import { CABLE_KINDS, CONNECTOR_KINDS, MAX_PART_COMMENTS_LENGTH, type HarnessComponent, type HarnessProject, type TwistedPair } from "./model.ts";
 import { buildCommentParts, resolveCommentPart, setPartComments, type CommentPart, type CommentPartRef } from "./property-comment-parts.ts";
-import { findTwistedPairForBundleConductor, findTwistedPairForWire, validateTwistPitchInput } from "./twisted-pair.ts";
+import { findTwistedPairForBundleConductor, findTwistedPairForWire } from "./twisted-pair.ts";
+import { formatTwistPitch, parseTwistPitchInput } from "./twist-pitch.ts";
 import { getWireColorDisplay, parseWireColor } from "./wire-colors.ts";
 import { parseWireSize, validateWireSize } from "./wire-size.ts";
 import { getConductorInsulationThickness, INSULATION_THICKNESS_HELP } from "./insulation-thickness.ts";
@@ -15,7 +16,7 @@ export interface PropertyRowRef { category: PropertyCategory; componentId: strin
 export interface PropertyRow {
   key: string; ref: PropertyRowRef; component: HarnessComponent; conductorIndex?: number; twistedPair?: TwistedPair; part?: CommentPart;
 }
-export type PropertyEditorType = "text" | "multiline" | "length" | "gauge" | "number" | "color" | "readonly";
+export type PropertyEditorType = "text" | "multiline" | "length" | "gauge" | "number" | "twistPitch" | "color" | "readonly";
 export interface PropertyColumn {
   id: string; title: string; editor: PropertyEditorType; sizing: "compact" | "content" | "flex";
   get: (row: PropertyRow) => string | number;
@@ -130,18 +131,22 @@ const insulation: PropertyColumn = {
     return a === "" ? b === "" ? 0 : -1 : b === "" ? 1 : Number(a) - Number(b);
   },
 };
-export const TWIST_PITCH_PROPERTY = "twistPitchMm";
+export const TWIST_PITCH_PROPERTY = "twistPitch";
 const twistPitch: PropertyColumn = {
-  id: TWIST_PITCH_PROPERTY, title: "Twist pitch (mm)", editor: "number", sizing: "compact",
+  id: TWIST_PITCH_PROPERTY, title: "Twist pitch (mm)", editor: "twistPitch", sizing: "content",
   help: "Applies to the whole twisted pair. Bulk edits skip conductors without a pair.",
-  get: row => row.twistedPair?.twistPitchMm ?? "",
+  get: row => formatTwistPitch(row.twistedPair?.twistPitch),
   readOnly: row => !row.twistedPair,
   bulkSkipReadOnly: true,
-  validate: validateTwistPitchInput,
-  normalize: value => value.trim() && !validateTwistPitchInput(value) ? String(Number(value)) : value.trim(),
+  validate: value => parseTwistPitchInput(value).error,
+  normalize: value => {
+    const result = parseTwistPitchInput(value);
+    return result.error ? value.trim() : formatTwistPitch(result.specification);
+  },
   set: (_component, value, { twistedPair }) => {
-    if (value) twistedPair!.twistPitchMm = Number(value);
-    else delete twistedPair!.twistPitchMm;
+    const { specification } = parseTwistPitchInput(value);
+    if (specification) twistedPair!.twistPitch = specification;
+    else delete twistedPair!.twistPitch;
   },
 };
 export function propertyColumns(category: PropertyCategory): readonly PropertyColumn[] {

@@ -224,12 +224,13 @@ for (const reference of ["link", "pair", "ambiguous"]) test(`conductor reduction
 
 test("local pairs remap member IDs, preserve existing pair IDs, copy properties, and never reference source members", () => {
   const project = fixture("bundle"), source = part(project, "source"), target = part(project, "target");
-  project.twistedPairs = [{ id: "source-pair", designator: "TP4", members: source.conductorIds.slice(0, 2).map(conductorId => ({ kind: "bundle-conductor", bundleId: source.id, conductorId })), twistDirection: "Z", twistPitchMm: 60, note: "Twist" }];
+  const pitchRange = { mode: "range", min: 60, max: 62.5 };
+  project.twistedPairs = [{ id: "source-pair", designator: "TP4", members: source.conductorIds.slice(0, 2).map(conductorId => ({ kind: "bundle-conductor", bundleId: source.id, conductorId })), twistDirection: "Z", twistPitch: pitchRange, note: "Twist" }];
   apply(project); const copied = project.twistedPairs.find(pair => pair.id !== "source-pair");
   assert.ok(copied.members.every(member => member.bundleId === "target" && target.conductorIds.includes(member.conductorId)));
-  assert.equal(copied.twistPitchMm, 60); assert.notEqual(copied.designator, "TP4");
-  project.twistedPairs.find(pair => pair.id === "source-pair").twistPitchMm = 70;
-  apply(project); assert.equal(project.twistedPairs.find(pair => pair.id === copied.id).twistPitchMm, 70);
+  assert.deepEqual(copied.twistPitch, pitchRange); assert.notEqual(copied.designator, "TP4");
+  project.twistedPairs.find(pair => pair.id === "source-pair").twistPitch = { mode: "nominal", value: 70 };
+  apply(project); assert.equal(project.twistedPairs.find(pair => pair.id === copied.id).twistPitch?.value, 70);
   assert.equal(preview(project).changes.length, 0);
 });
 

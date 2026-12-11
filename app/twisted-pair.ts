@@ -1,5 +1,5 @@
 import { parseLengthMeters } from "./additional-components.ts";
-import { validateOptionalNonNegativeNumberInput } from "./numeric-property.ts";
+import { twistPitchIssue } from "./twist-pitch.ts";
 import {
   createTwistedPairId,
   type HarnessComponent,
@@ -11,17 +11,6 @@ import {
 export interface TwistedPairValidationResult {
   errors: string[];
   warnings: string[];
-}
-
-function isValidTwistPitch(value: number | undefined) {
-  return value === undefined || (Number.isFinite(value) && value > 0);
-}
-
-export function validateTwistPitchInput(value: string) {
-  const text = value.trim();
-  if (validateOptionalNonNegativeNumberInput(text) || !isValidTwistPitch(text ? Number(text) : undefined)) {
-    return "Enter a finite twist pitch greater than 0 mm, or clear the value.";
-  }
 }
 
 export interface ResolvedTwistedPairMember {
@@ -360,9 +349,8 @@ export function validateTwistedPairs(
       } else membership.set(key, label);
     });
 
-    if (!isValidTwistPitch(pair.twistPitchMm)) {
-      errors.push(`${label} has an invalid twist pitch; use a value greater than 0 mm.`);
-    }
+    const pitchError = twistPitchIssue(pair.twistPitch);
+    if (pitchError) errors.push(`${label} has an invalid twist pitch. ${pitchError}`);
 
     const [first, second] = resolved;
     if (!first || !second || first.ref.kind !== "wire" || second.ref.kind !== "wire") {

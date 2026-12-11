@@ -56,7 +56,7 @@ function standaloneProject() {
       twistedPair.wireMember("wire-1"),
       twistedPair.wireMember("wire-2"),
     ],
-    twistPitchMm: 25,
+    twistPitch: { mode: "nominal", value: 25 },
     twistDirection: "Z",
   });
   return project;

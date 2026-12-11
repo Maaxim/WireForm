@@ -5,6 +5,7 @@ import { bulkPropertyColumns, createBulkPropertyTransaction, createFindReplaceTr
   textualProperty, validatePropertyPreview, type BulkFieldAction, type PropertyTransactionPreview } from "./property-transactions";
 import { WireColorEditor } from "./WireColorEditor";
 import { LengthValueEditor, NumberValueEditor, WireGaugeEditor } from "./PropertyValueEditors";
+import { TwistPitchInput } from "./TwistPitchEditor";
 
 export interface PropertyBulkSession {
   mode: "bulk" | "replace"; selected: readonly PropertyRowRef[]; filtered: readonly PropertyRowRef[];
@@ -95,6 +96,7 @@ export function PropertyBulkDialog({ project, category, session, onClose, onAppl
                     : column.editor === "gauge" ? <WireGaugeEditor value={value} onChange={updateValue} />
                     : column.editor === "length" ? <LengthValueEditor value={value} onChange={updateValue} />
                     : column.editor === "number" ? <NumberValueEditor value={value} validate={column.validate} onChange={updateValue} />
+                    : column.editor === "twistPitch" ? <TwistPitchInput value={value} onChange={updateValue} />
                     : column.editor === "multiline" ? <textarea aria-label={`New ${column.title}`} rows={3} value={value} onChange={(event) => updateValue(event.target.value)} />
                     : <input aria-label={`New ${column.title}`} value={value} onChange={(event) => updateValue(event.target.value)} />}
                 </div>}

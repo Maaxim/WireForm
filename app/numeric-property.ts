@@ -1,4 +1,7 @@
 /** Optional scalar measurements: blank is unspecified, explicit zero is real. */
+export const DECIMAL_NUMBER_PATTERN = String.raw`[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?`;
+const DECIMAL_NUMBER = new RegExp(`^${DECIMAL_NUMBER_PATTERN}$`);
+
 export function isOptionalNonNegativeNumber(value: unknown): value is number | undefined {
   return value === undefined || (typeof value === "number" && Number.isFinite(value) && value >= 0);
 }
@@ -11,7 +14,7 @@ export function readOptionalNonNegativeNumber(value: unknown, label: string): nu
 export function validateOptionalNonNegativeNumberInput(value: string) {
   const text = value.trim();
   if (!text) return undefined;
-  const numeric = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(text) ? Number(text) : NaN;
+  const numeric = DECIMAL_NUMBER.test(text) ? Number(text) : NaN;
   const underflow = numeric === 0 && /[1-9]/.test(text.split(/[eE]/)[0]);
   return Number.isFinite(numeric) && numeric >= 0 && !underflow ? undefined : "Enter a finite number greater than or equal to zero, or clear the value to leave it unspecified.";
 }

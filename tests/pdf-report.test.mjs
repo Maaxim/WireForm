@@ -126,7 +126,7 @@ function projectFixture() {
       id: "pair-1",
       designator: "TP1",
       members: [w1.id, w2.id],
-      twistPitchMm: 25,
+      twistPitch: { mode: "nominal", value: 25 },
       twistDirection: "Z",
       note: "Data pair",
     },
@@ -431,7 +431,7 @@ test("PDF restores pair color swatches and keeps bundle conductor TP context", (
       { kind: "bundle-conductor", bundleId: bundle.id, conductorId: bundle.conductorIds[0] },
       { kind: "bundle-conductor", bundleId: bundle.id, conductorId: bundle.conductorIds[1] },
     ],
-    twistPitchMm: 30,
+    twistPitch: { mode: "nominal", value: 30 },
     twistDirection: "S",
   });
   const definition = pdfReport.buildHarnessPdfDocument(

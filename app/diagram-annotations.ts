@@ -9,6 +9,7 @@ import {
   resolveTwistedPairMember,
 } from "./twisted-pair.ts";
 import { getWireColorGraphvizStroke } from "./wire-colors.ts";
+import { formatTwistPitchMm } from "./twist-pitch.ts";
 import type { ShieldDiagramStyle } from "./shield-routing.ts";
 
 export interface DiagramPoint {
@@ -638,7 +639,7 @@ function markerTitle(pair: TwistedPair, project: HarnessProject) {
       .map((member) => getTwistedPairMemberDisplay(project, member))
       .join(" + ")}`,
   ];
-  if (pair.twistPitchMm !== undefined) details.push(`Pitch: ${pair.twistPitchMm} mm`);
+  if (pair.twistPitch) details.push(`Pitch: ${formatTwistPitchMm(pair.twistPitch)}`);
   if (pair.twistDirection !== "unspecified") details.push(`Direction: ${pair.twistDirection}`);
   return details.join(" · ");
 }

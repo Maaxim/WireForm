@@ -192,10 +192,10 @@ for (const kind of ["cable", "bundle"]) test(`${kind}: batch expansion creates g
 
 test("local bundle pairs allocate stable designators independent of selected/rendered order", () => {
   const project = fixture("bundle"), source = node(project, "part-1");
-  project.twistedPairs = [{ id: "source-tp", designator: "TP1", members: source.conductorIds.slice(0, 2).map(conductorId => ({ kind: "bundle-conductor", bundleId: source.id, conductorId })), twistDirection: "Z", twistPitchMm: 60 }];
+  project.twistedPairs = [{ id: "source-tp", designator: "TP1", members: source.conductorIds.slice(0, 2).map(conductorId => ({ kind: "bundle-conductor", bundleId: source.id, conductorId })), twistDirection: "Z", twistPitch: { mode: "nominal", value: 60 } }];
   const snapshot = extractPartIdentity(project, source.id);
   const forward = previewPartIdentity(project, snapshot, ["part-2", "part-3", "part-4"]), reverse = previewPartIdentity(project, snapshot, ["part-4", "part-3", "part-2"]);
-  const signature = preview => preview.addedPairs.map(pair => [pair.designator, pair.members, pair.twistDirection, pair.twistPitchMm]);
+  const signature = preview => preview.addedPairs.map(pair => [pair.designator, pair.members, pair.twistDirection, pair.twistPitch]);
   assert.deepEqual(signature(forward), signature(reverse));
   apply(project, reverse); assert.equal(project.twistedPairs.length, 4); assert.equal(new Set(project.twistedPairs.map(pair => pair.id)).size, 4);
   assert.ok(project.twistedPairs.slice(1).every(pair => pair.members.every(member => member.bundleId !== source.id)));

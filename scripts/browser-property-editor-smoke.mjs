@@ -20,7 +20,7 @@ for (const node of [cable, bundle]) {
 bundle.conductorLengthOverrides = { "b1-a": "750 mm" };
 cable.shield = true;
 project.components = [j10, bundle, j2, cable, j1];
-project.twistedPairs = [{ id: "tp", designator: "TP4", members: [{ kind: "bundle-conductor", bundleId: "b1", conductorId: "b1-a" }, { kind: "bundle-conductor", bundleId: "b1", conductorId: "b1-b" }], twistDirection: "S", twistPitchMm: 60 }];
+project.twistedPairs = [{ id: "tp", designator: "TP4", members: [{ kind: "bundle-conductor", bundleId: "b1", conductorId: "b1-a" }, { kind: "bundle-conductor", bundleId: "b1", conductorId: "b1-b" }], twistDirection: "S", twistPitch: { mode: "nominal", value: 60 } }];
 project.links = [{ id: "contact", from: { nodeId: "j1", portId: "pin:1", side: "right" }, to: { nodeId: "b1", portId: "wire:1", side: "left" }, termination: { contact: { mpn: "CONTACT-PN" }, stripLength: "7.5 mm" } },
   { id: "shield", from: { nodeId: "j1", portId: "connector-shield:chassis", side: "right" }, to: { nodeId: "w1", portId: "shield", side: "left" } }];
 project.attachments = [{ id: "reference", filename: "Internal.txt", mimeType: "text/plain", sizeBytes: 3, data: "YWJj" }];

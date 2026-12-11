@@ -500,7 +500,7 @@ test("Twisted Pairs restores member colors while bundle detail keeps local conte
       { kind: "bundle-conductor", bundleId: bundle.id, conductorId: bundle.conductorIds[0] },
       { kind: "bundle-conductor", bundleId: bundle.id, conductorId: bundle.conductorIds[1] },
     ],
-    twistPitchMm: 25,
+    twistPitch: { mode: "nominal", value: 25 },
     twistDirection: "Z",
   });
   const html = report.renderHarnessReportHtml(

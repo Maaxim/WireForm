@@ -4,6 +4,7 @@ import { normalizeSchematicLayout, type HarnessSchematicLayout } from "./schemat
 import { normalizeTopologyNotes, validateTopologyNotes, type TopologyStickyNote } from "./topology-notes.ts";
 import { normalizeRevisionHistory, REVISION_LENGTH, type RevisionHistoryState } from "./revision-history.ts";
 import { isUuidV4 } from "./uuid.ts";
+import { normalizeTwistPitch, type TwistPitchSpecification } from "./twist-pitch.ts";
 export type { TopologyStickyNote } from "./topology-notes.ts";
 export { isUuidV4, UUID_V4_PATTERN } from "./uuid.ts";
 
@@ -186,7 +187,7 @@ export interface TwistedPair {
   id: string;
   designator: string;
   members: TwistedPairMember[];
-  twistPitchMm?: number;
+  twistPitch?: TwistPitchSpecification;
   twistDirection: TwistDirection;
   note?: string;
 }
@@ -1059,9 +1060,7 @@ export function normalizeProject(value: unknown): ParsedProjectFile {
         }
         return [];
       });
-    const rawPitch = source.twistPitchMm;
-    const parsedPitch =
-      rawPitch === undefined || rawPitch === "" ? undefined : Number(rawPitch);
+    const twistPitch = normalizeTwistPitch(source.twistPitch, source.twistPitchMm);
     const direction: TwistDirection =
       source.twistDirection === "S" || source.twistDirection === "Z"
         ? source.twistDirection
@@ -1070,7 +1069,7 @@ export function normalizeProject(value: unknown): ParsedProjectFile {
       id,
       designator: textValue(source.designator, `TP${index + 1}`, 160),
       members,
-      ...(parsedPitch !== undefined ? { twistPitchMm: parsedPitch } : {}),
+      ...(twistPitch ? { twistPitch } : {}),
       twistDirection: direction,
       ...(textValue(source.note) ? { note: textValue(source.note) } : {}),
     }];

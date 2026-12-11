@@ -119,19 +119,31 @@ test("bulk pitch editing deduplicates selected pair members and skips unpaired c
     members: wires.slice(0, 2).map(wire => ({ kind: "wire", wireId: wire.id })) });
   const rows = buildPropertyRows(project, "conductors");
   const refs = rows.map(row => row.ref);
-  assert.ok(bulkPropertyColumns("conductors", rows).some(column => column.id === "twistPitchMm"));
-  assert.ok(!bulkPropertyColumns("conductors", rows.filter(row => !row.twistedPair)).some(column => column.id === "twistPitchMm"));
+  assert.ok(bulkPropertyColumns("conductors", rows).some(column => column.id === "twistPitch"));
+  assert.ok(!bulkPropertyColumns("conductors", rows.filter(row => !row.twistedPair)).some(column => column.id === "twistPitch"));
   const before = cloneProject(project);
-  const review = previewPropertyTransaction(project, createBulkPropertyTransaction("conductors", refs, { twistPitchMm: set("85.125") }));
+  const review = previewPropertyTransaction(project, createBulkPropertyTransaction("conductors", refs, { twistPitch: set("85.125-90.25") }));
   assert.deepEqual(project, before);
   assert.deepEqual(review.issues, []);
   assert.equal(review.entries.length, 4, "every selected mate is checked for stale data");
   assert.deepEqual(review.changes.map(change => change.row), ["TP1", "TP2"]);
   assert.equal(applyPropertyTransaction(project, review), 2);
-  assert.deepEqual(project.twistedPairs.map(pair => pair.twistPitchMm), [85.125, 85.125]);
+  const range = { mode: "range", min: 85.125, max: 90.25 };
+  assert.deepEqual(project.twistedPairs.map(pair => pair.twistPitch), [range, range]);
   assert.equal(node(project, bundle.id), bundle, "pitch only stages pair records");
-  assert.equal(run(project, "conductors", refs, { twistPitchMm: set("85.1250") }).changes.length, 0);
-  assert.equal(run(project, "conductors", refs, { twistPitchMm: { action: "clear" } }).changes.length, 2);
+  assert.equal(run(project, "conductors", refs, { twistPitch: set("85.1250–90.250") }).changes.length, 0);
+  const replace = replacement => previewPropertyTransaction(project,
+    createFindReplaceTransaction(project, "conductors", refs, {
+      propertyId: "twistPitch", find: "85.125 - 90.25", replacement, wholeCell: true, caseSensitive: true,
+    }));
+  assert.throws(() => applyPropertyTransaction(project, replace("90–85")), /at least the minimum/);
+  assert.deepEqual(project.twistedPairs.map(pair => pair.twistPitch), [range, range]);
+  assert.equal(applyPropertyTransaction(project, replace("42.125")), 2);
+  assert.deepEqual(project.twistedPairs.map(pair => pair.twistPitch), [
+    { mode: "nominal", value: 42.125 }, { mode: "nominal", value: 42.125 },
+  ]);
+  run(project, "conductors", refs, { twistPitch: set("85.125-90.25") });
+  assert.equal(run(project, "conductors", refs, { twistPitch: { action: "clear" } }).changes.length, 2);
   assert.deepEqual(project, before);
 });
 
@@ -139,13 +151,13 @@ test("pitch transactions reject conflicts, invalid values, and stale pair member
   const project = fixture();
   const refs = targets(project, "conductors").filter(ref => ref.componentId === "bundle-1");
   const previewPitch = value => previewPropertyTransaction(project,
-    createBulkPropertyTransaction("conductors", refs, { twistPitchMm: set(value), label: set("Updated label") }));
+    createBulkPropertyTransaction("conductors", refs, { twistPitch: set(value), label: set("Updated label") }));
   for (const value of ["0", "-1", "NaN", "12 mm", ""]) {
     const before = cloneProject(project);
     assert.throws(() => applyPropertyTransaction(project, previewPitch(value)), /No changes were made/);
     assert.deepEqual(project, before);
   }
-  const conflict = createBulkPropertyTransaction("conductors", refs, { twistPitchMm: set("12") });
+  const conflict = createBulkPropertyTransaction("conductors", refs, { twistPitch: set("12") });
   conflict.edits[1].newValue = "13";
   assert.throws(() => applyPropertyTransaction(project, previewPropertyTransaction(project, conflict)), /Conflicting pitch updates/);
   const review = previewPitch("26");

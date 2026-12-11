@@ -41,7 +41,7 @@ function fixture() {
     }
     if (kind === "bundle") {
       component.conductorLengthOverrides = { [component.conductorIds[1]]: index === 1 ? "750.127 mm" : "350 mm" };
-      if (index < 3) project.twistedPairs.push({ id: `${component.id}-pair`, designator: `TP${index}`, members: component.conductorIds.slice(0, 2).map(conductorId => ({ kind: "bundle-conductor", bundleId: component.id, conductorId })), twistDirection: "Z", twistPitchMm: index === 1 ? 60 : 40 });
+      if (index < 3) project.twistedPairs.push({ id: `${component.id}-pair`, designator: `TP${index}`, members: component.conductorIds.slice(0, 2).map(conductorId => ({ kind: "bundle-conductor", bundleId: component.id, conductorId })), twistDirection: "Z", twistPitch: { mode: "nominal", value: index === 1 ? 60 : 40 } });
     }
     project.components.push(component);
   }
@@ -117,7 +117,7 @@ export async function runIdentityBatchChecks({ command, evaluate, click, load, s
 
   await tab("Bundles"); await click('[data-copy-identity="bundle-1"]'); await click('.property-editor-table thead input[type="checkbox"]'); await preview(); await apply("Apply to 2 bundles"); current = await readProject();
   for (const id of ["bundle-2", "bundle-3"]) { const result = node(current, id); assert.equal(result.length, "650 mm"); assert.deepEqual(result.conductorLengthOverrides, { [result.conductorIds[1]]: "750.127 mm" }); }
-  assert.equal(current.twistedPairs.find(pair => pair.id === "bundle-2-pair").twistPitchMm, 60); assert.equal(current.twistedPairs.length, 3);
+  assert.equal(current.twistedPairs.find(pair => pair.id === "bundle-2-pair").twistPitch?.value, 60); assert.equal(current.twistedPairs.length, 3);
   await click('[aria-label="Undo property change"]'); await saved(); assert.equal(node(await readProject(), "bundle-2").length, "300 mm");
   await click('[aria-label="Redo property change"]'); await saved();
 

@@ -11,6 +11,7 @@ import { applyPropertyTransaction, PropertyTransactionError, propertyRowLabel, r
 import { naturalCompare } from "./bom";
 import { WireColorEditor, WireColorSwatch } from "./WireColorEditor";
 import { LengthValueEditor, NumberValueEditor, WireGaugeEditor } from "./PropertyValueEditors";
+import { TwistPitchInput } from "./TwistPitchEditor";
 import { PROPERTY_CATEGORIES, PROPERTY_HEADER_HEIGHT, PROPERTY_ROW_HEIGHT, applyPropertyEdit, buildPropertyRows,
   nextEditablePropertyCell, propertyColumns, propertyDisplay, propertyIsReadOnly, propertyVisibleRange,
   queryPropertyRows, validatePropertyEdit, type PropertyCategory, type PropertyColumn, type PropertyEdit,
@@ -262,7 +263,7 @@ export function PropertyEditorDialog(props: Props) {
         onSubmit={(event) => { event.preventDefault(); if (commit()) focusCell(activeRow, activeColumn); }}
         onKeyDown={(event) => {
           if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); cancel(); }
-          else if (event.key === "Tab" && ["text", "gauge", "length", "number"].includes(editing.column.editor)) {
+          else if (event.key === "Tab" && ["text", "gauge", "length", "number", "twistPitch"].includes(editing.column.editor)) {
             event.preventDefault(); event.stopPropagation(); if (commit()) moveEditable(event.shiftKey ? -1 : 1);
           } else if (event.key === "Enter" && (editing.column.editor !== "multiline" || event.ctrlKey || event.metaKey) && !(event.target as HTMLElement).matches("select,button")) {
             event.preventDefault(); if (commit()) focusCell(activeRow, activeColumn);
@@ -274,6 +275,7 @@ export function PropertyEditorDialog(props: Props) {
           : editing.column.editor === "length" ? <LengthValueEditor value={editing.value} onChange={(value) => setEditing({ ...editing, value })} />
           : editing.column.editor === "gauge" ? <WireGaugeEditor value={editing.value} autoFocus onChange={(value) => setEditing({ ...editing, value })} />
           : editing.column.editor === "number" ? <NumberValueEditor value={editing.value} validate={editing.column.validate} autoFocus onChange={(value) => setEditing({ ...editing, value })} />
+          : editing.column.editor === "twistPitch" ? <TwistPitchInput value={editing.value} autoFocus onChange={value => setEditing({ ...editing, value })} />
           : <input autoFocus aria-label="Cell value" value={editing.value} onChange={(event) => setEditing({ ...editing, value: event.target.value })} />}
         {error && <p className="property-edit-error" role="alert">{error}</p>}
         {editing.column.editor === "multiline" && <small>Enter: new line · Ctrl/⌘+Enter: save</small>}

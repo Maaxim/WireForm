@@ -25,7 +25,7 @@ export function propertyRowLabel(row: PropertyRow) {
   return row.component.designator + (row.conductorIndex === undefined ? "" : ` / cond. ${row.conductorIndex + 1}`);
 }
 export function textualProperty(column: PropertyColumn) {
-  return Boolean(column.set && ["text", "multiline"].includes(column.editor));
+  return Boolean(column.set && ["text", "multiline", "twistPitch"].includes(column.editor));
 }
 export function bulkPropertyColumns(category: PropertyCategory, rows: readonly PropertyRow[]) {
   return propertyColumns(category).filter((column) => rows.length > 0 &&
@@ -193,12 +193,14 @@ export function createFindReplaceTransaction(project: HarnessProject, category: 
   const column = propertyColumns(category).find((column) => column.id === options.propertyId);
   if (!column || !textualProperty(column)) throw new Error("Find & Replace is available only for editable text properties.");
   if (!options.find) throw new Error("Enter literal text to find.");
+  const search = column.id === TWIST_PITCH_PROPERTY && options.wholeCell
+    ? { ...options, find: column.normalize?.(options.find) || options.find } : options;
   const scope = uniqueTargets(targets);
   return { category, targets: scope, edits: scope.flatMap((target) => {
     const row = resolvePropertyRow(project, target);
     // Keep missing targets as explicit errors in preview, never silently skip them.
     if (!row) return [];
-    const next = replacePropertyText(String(column.get(row)), options);
+    const next = replacePropertyText(String(column.get(row)), search);
     return next === undefined ? [] : [{ target: { ...target }, propertyId: column.id, newValue: next }];
   }) };
 }

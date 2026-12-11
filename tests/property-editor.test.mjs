@@ -32,7 +32,7 @@ function fixture() {
   project.links = [{ id: "left", from: { nodeId: "j1", portId: "pin:1", side: "right" }, to: { nodeId: "b1", portId: "wire:1", side: "left" },
     termination: { contact: { mpn: "CONTACT" }, stripLength: "7.5 mm" } }];
   project.twistedPairs = [{ id: "tp", designator: "TP4", members: [{ kind: "bundle-conductor", bundleId: "b1", conductorId: "b1-a" },
-    { kind: "bundle-conductor", bundleId: "b1", conductorId: "b1-b" }], twistDirection: "S", twistPitchMm: 60 }];
+    { kind: "bundle-conductor", bundleId: "b1", conductorId: "b1-b" }], twistDirection: "S", twistPitch: { mode: "nominal", value: 60 } }];
   project.attachments = [{ id: "file", filename: "Notes.txt", mimeType: "text/plain", sizeBytes: 3, data: "YWJj" }];
   return project;
 }
@@ -109,7 +109,7 @@ test("twist pitch edits update all pair members, saved JSON, and both report for
   project.components.push(second);
   project.twistedPairs.push({ id: "wire-pair", designator: "TP5", twistDirection: "Z",
     members: [{ kind: "wire", wireId: "w2" }, { kind: "wire", wireId: "w3" }] });
-  const pitch = propertyColumns("conductors").find(column => column.id === "twistPitchMm");
+  const pitch = propertyColumns("conductors").find(column => column.id === "twistPitch");
   assert.equal(pitch.title, "Twist pitch (mm)");
   const rows = () => buildPropertyRows(project, "conductors");
   const bundleMembers = () => rows().filter(row => row.component.id === "b1");
@@ -119,10 +119,11 @@ test("twist pitch edits update all pair members, saved JSON, and both report for
   assert.equal(propertyDisplay(pitch, cableRow), "");
   assert.throws(() => edit(project, cableRow.ref, pitch.id, "15"), /read-only/);
   const wireMembersBeforeEdit = structuredClone(project.twistedPairs[1].members);
-  assert.equal(edit(project, bundleMembers()[0].ref, pitch.id, "17.375"), true);
+  assert.equal(edit(project, bundleMembers()[0].ref, pitch.id, "22.5 - 27.5"), true);
   assert.equal(edit(project, wireMembers()[1].ref, pitch.id, "0.6250"), true);
-  assert.deepEqual(bundleMembers().map(row => pitch.get(row)), [17.375, 17.375]);
-  assert.deepEqual(wireMembers().map(row => pitch.get(row)), [0.625, 0.625]);
+  assert.deepEqual(bundleMembers().map(row => pitch.get(row)), ["22.5–27.5", "22.5–27.5"]);
+  assert.deepEqual(wireMembers().map(row => pitch.get(row)), ["0.625", "0.625"]);
+  assert.equal(edit(project, bundleMembers()[1].ref, pitch.id, "22.50–27.50"), false);
   assert.equal(edit(project, wireMembers()[0].ref, pitch.id, "0.6250"), false);
   assert.deepEqual(project.twistedPairs[1].members, wireMembersBeforeEdit);
 
@@ -131,21 +132,24 @@ test("twist pitch edits update all pair members, saved JSON, and both report for
   const report = buildHarnessReportModel(restored, SVG);
   const html = renderHarnessReportHtml(report);
   const pdf = JSON.stringify(buildHarnessPdfDocument(report).content);
-  for (const value of ["17.375 mm", "0.625 mm"]) {
+  for (const value of ["22.5–27.5 mm", "0.625 mm"]) {
     assert.ok(html.includes(value));
     assert.ok(pdf.includes(value));
   }
   assert.equal(edit(project, wireMembers()[0].ref, pitch.id, ""), true);
   assert.deepEqual(wireMembers().map(row => pitch.get(row)), ["", ""]);
+  assert.equal(edit(project, bundleMembers()[1].ref, pitch.id, ""), true);
+  assert.deepEqual(bundleMembers().map(row => pitch.get(row)), ["", ""]);
   const cleared = parseProjectFile(serializeProjectFile(project)).project;
-  assert.equal(Object.hasOwn(cleared.twistedPairs[1], "twistPitchMm"), false);
+  assert.equal(Object.hasOwn(cleared.twistedPairs[1], "twistPitch"), false);
+  assert.equal(Object.hasOwn(cleared.twistedPairs[0], "twistPitch"), false);
 });
 
 test("twist pitch rejects nonpositive, nonfinite, and malformed numeric input", () => {
   const project = fixture(), before = structuredClone(project.twistedPairs);
   const target = ref("conductors", "b1", "b1-a");
   for (const value of ["0", "-0", "-0.5", "NaN", "Infinity", "0x10", "20 mm", "1.5.2", "1e-9999"]) {
-    assert.throws(() => edit(project, target, "twistPitchMm", value), /greater than 0 mm/);
+    assert.throws(() => edit(project, target, "twistPitch", value), /greater than 0 mm/);
     assert.deepEqual(project.twistedPairs, before);
   }
 });

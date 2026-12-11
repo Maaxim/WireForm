@@ -7,8 +7,10 @@ const pairs = await import("../app/twisted-pair.ts");
 const bom = await import("../app/bom.ts");
 const report = await import("../app/html-report.ts");
 const pdfReport = await import("../app/pdf-report.ts");
+const onshape = await import("../app/onshape-export.ts");
 const library = await import("../app/library.ts");
 const wirevizImport = await import("../app/wireviz-import.ts");
+const pitch = await import("../app/twist-pitch.ts");
 
 const SAFE_SVG =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><path d="M0 0h10v10H0z" /></svg>';
@@ -50,7 +52,7 @@ test("save/load preserves pair metadata and legacy projects gain an empty list",
   const project = projectWithWires();
   const pair = pairs.createTwistedPair(project, ["wire-a", "wire-b"]);
   Object.assign(pair, {
-    twistPitchMm: 25,
+    twistPitch: { mode: "nominal", value: 25 },
     twistDirection: "Z",
     note: "Keep <pair> together",
   });
@@ -65,6 +67,23 @@ test("save/load preserves pair metadata and legacy projects gain an empty list",
     links: [],
   }).project;
   assert.deepEqual(legacy.twistedPairs, []);
+});
+
+test("twist pitch accepts equivalent range separators, decimals, and equal bounds", () => {
+  for (const text of ["25-30", "25–30", " 25 - 30 ", "2.5e1-3e1"]) {
+    const value = pitch.parseTwistPitchInput(text).specification;
+    assert.deepEqual(value, { mode: "range", min: 25, max: 30 });
+    assert.equal(pitch.formatTwistPitchMm(value), "25–30 mm");
+  }
+  for (const [text, expected] of [["22.5-27.5", "22.5–27.5 mm"], ["25-25", "25–25 mm"], ["23.1250", "23.125 mm"], ["  ", ""]]) {
+    assert.equal(pitch.formatTwistPitchMm(pitch.parseTwistPitchInput(text).specification), expected);
+  }
+  for (const text of ["25-", "–25", "–", "25–0", "25–-30", "0–25", "30–25", "25–Infinity", "0.5.0–2", "1e-9999–20", "2–1e9999"]) {
+    const result = pitch.parseTwistPitchInput(text);
+    assert.equal(result.specification, undefined);
+    assert.ok(result.error, text);
+  }
+  assert.match(pitch.parseTwistPitchInput("30–25").error, /at least the minimum/);
 });
 
 test("renaming a member does not change stable pair references", () => {
@@ -98,9 +117,9 @@ test("validation reports malformed relationships and pitch errors", () => {
     { id: "short", designator: "TP1", members: ["wire-a"], twistDirection: "unspecified" },
     { id: "same", designator: "TP2", members: ["wire-a", "wire-a"], twistDirection: "unspecified" },
     { id: "missing", designator: "TP3", members: ["wire-a", "missing"], twistDirection: "unspecified" },
-    { id: "zero", designator: "TP4", members: ["wire-a", "wire-b"], twistPitchMm: 0, twistDirection: "S" },
-    { id: "negative", designator: "TP5", members: ["wire-a", "wire-b"], twistPitchMm: -1, twistDirection: "Z" },
-    { id: "infinite", designator: "TP6", members: ["wire-a", "wire-b"], twistPitchMm: Infinity, twistDirection: "unspecified" },
+    { id: "zero", designator: "TP4", members: ["wire-a", "wire-b"], twistPitch: { mode: "nominal", value: 0 }, twistDirection: "S" },
+    { id: "negative", designator: "TP5", members: ["wire-a", "wire-b"], twistPitch: { mode: "nominal", value: -1 }, twistDirection: "Z" },
+    { id: "infinite", designator: "TP6", members: ["wire-a", "wire-b"], twistPitch: { mode: "nominal", value: Infinity }, twistDirection: "unspecified" },
     { id: "duplicate", designator: "TP6", members: ["wire-a", "wire-b"], twistDirection: "unspecified" },
     { id: "multi", designator: "TP7", members: ["wire-multi", "wire-b"], twistDirection: "unspecified" },
   );
@@ -191,11 +210,35 @@ test("pair membership does not alter BOM rows or member accessory quantities", (
   assert.ok(!before.some((row) => /twisted/i.test(row.category)));
 });
 
+test("a range changes manufacturing documentation without changing BOM or routed Onshape rows", () => {
+  const project = projectWithWires();
+  const connectors = [1, 2].map(index => model.makeComponent("connector", index, `connector-${index}`));
+  project.components.push(...connectors);
+  for (const [index, wireId] of ["wire-a", "wire-b"].entries()) {
+    for (const [end, side] of ["left", "right"].entries()) {
+      project.links.push({
+        id: `${wireId}-${side}`,
+        from: { nodeId: connectors[end].id, portId: `pin:${index + 1}`, side: end === 0 ? "right" : "left" },
+        to: { nodeId: wireId, portId: "wire:1", side },
+      });
+    }
+  }
+  const pair = pairs.createTwistedPair(project, ["wire-a", "wire-b"]);
+  project.twistedPairs.push(pair);
+  const before = onshape.buildOnshapeCableWireExport(project);
+  assert.equal(before.rows.length, 2);
+  const bomBefore = bom.buildBomRows(project);
+  pair.twistPitch = { mode: "range", min: 20.5, max: 26.75 };
+  assert.deepEqual(onshape.buildOnshapeCableWireExport(project), before);
+  assert.deepEqual(bom.buildBomRows(project), bomBefore);
+  assert.equal(report.buildHarnessReportModel(project, SAFE_SVG).twistedPairs[0].pitch, "20.5–26.75 mm");
+});
+
 test("HTML report shows natural pair ordering, membership, pitch, direction, and escaped notes", () => {
   const project = projectWithWires();
   project.twistedPairs.push(
     { id: "10", designator: "TP10", members: ["wire-a", "wire-b"], twistDirection: "Z" },
-    { id: "2", designator: "TP2", members: ["wire-a", "wire-b"], twistPitchMm: 25, twistDirection: "unspecified", note: "<script>alert(1)</script>" },
+    { id: "2", designator: "TP2", members: ["wire-a", "wire-b"], twistPitch: { mode: "nominal", value: 25 }, twistDirection: "unspecified", note: "<script>alert(1)</script>" },
     { id: "1", designator: "TP1", members: ["wire-a", "wire-b"], twistDirection: "S" },
   );
   const value = report.buildHarnessReportModel(project, SAFE_SVG);
@@ -228,7 +271,7 @@ test("two conductors in one bundle form a pair with stable member identities", (
     pairs.bundleConductorMember(bundle.id, bundle.conductorIds[1]),
   ];
   const pair = pairs.createTwistedPair(project, members);
-  pair.twistPitchMm = 20;
+  pair.twistPitch = { mode: "nominal", value: 20 };
   project.twistedPairs.push(pair);
 
   assert.deepEqual(pair.members, members);
@@ -331,6 +374,7 @@ test("bundle pair save/load and legacy standalone member migration are backward 
       id: "legacy-pair",
       designator: "TP1",
       members: ["wire-a", "wire-b"],
+      twistPitchMm: 25.125,
       twistDirection: "unspecified",
     }],
   }).project;
@@ -338,6 +382,11 @@ test("bundle pair save/load and legacy standalone member migration are backward 
     { kind: "wire", wireId: "wire-a" },
     { kind: "wire", wireId: "wire-b" },
   ]);
+  assert.equal(legacy.twistedPairs[0].id, "legacy-pair");
+  assert.deepEqual(legacy.twistedPairs[0].twistPitch, { mode: "nominal", value: 25.125 });
+  const saved = model.serializeProjectFile(legacy);
+  assert.doesNotMatch(saved, /"twistPitchMm"/);
+  assert.deepEqual(model.parseProjectFile(saved).project.twistedPairs, legacy.twistedPairs);
 });
 
 test("bundle pair cloning remaps component and conductor identities without half-pairs", () => {
@@ -348,6 +397,7 @@ test("bundle pair cloning remaps component and conductor identities without half
     pairs.bundleConductorMember(bundle.id, bundle.conductorIds[0]),
     pairs.bundleConductorMember(bundle.id, bundle.conductorIds[1]),
   ]);
+  original.twistPitch = { mode: "range", min: 21.5, max: 26.75 };
   const conductorMap = new Map([
     [pairs.twistedPairMemberKey(original.members[0]), "copy-c1"],
     [pairs.twistedPairMemberKey(original.members[1]), "copy-c2"],
@@ -364,6 +414,8 @@ test("bundle pair cloning remaps component and conductor identities without half
     pairs.bundleConductorMember("bundle-copy", "copy-c2"),
   ]);
   assert.notEqual(copies[0].id, original.id);
+  assert.deepEqual(copies[0].twistPitch, original.twistPitch);
+  assert.notEqual(copies[0].twistPitch, original.twistPitch);
   assert.deepEqual(
     pairs.cloneTwistedPairsForPaste(
       [original],
@@ -404,12 +456,17 @@ test("bundle templates preserve local pairs and regenerate all internal IDs", ()
     pairs.bundleConductorMember(bundle.id, bundle.conductorIds[0]),
     pairs.bundleConductorMember(bundle.id, bundle.conductorIds[1]),
   ]);
+  pair.twistPitch = { mode: "range", min: 18.5, max: 21.75 };
   const template = library.componentToTemplate(bundle, "Paired bundle", [pair]);
-  const inserted = library.instantiateTemplateWithRelationships(template, 2);
+  const file = library.createLibrary("Bundle presets");
+  file.templates = [template];
+  const restored = library.parseLibraryFile(library.serializeLibrary(file)).library.templates[0];
+  const inserted = library.instantiateTemplateWithRelationships(restored, 2);
   assert.equal(inserted.twistedPairs.length, 1);
   assert.notEqual(inserted.component.id, bundle.id);
   assert.notDeepEqual(inserted.component.conductorIds, bundle.conductorIds);
   assert.notEqual(inserted.twistedPairs[0].id, pair.id);
+  assert.deepEqual(inserted.twistedPairs[0].twistPitch, pair.twistPitch);
   assert.ok(
     inserted.twistedPairs[0].members.every(
       (member) =>

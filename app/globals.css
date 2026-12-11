@@ -1427,6 +1427,9 @@ select:focus-visible {
   grid-template-columns: 1fr 1fr;
   gap: 8px;
 }
+.twist-pitch-editor .field-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.twist-pitch-editor .field { min-width: 0; }
+.twist-pitch-editor p.property-edit-error { margin: 0 0 8px; }
 
 .wire-color-editor {
   margin-bottom: 10px;
