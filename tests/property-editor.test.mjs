@@ -8,6 +8,7 @@ import { getEffectiveBundleConductorLength } from "../app/bundle-conductors.ts";
 import { getLengthInputParts } from "../app/length.ts";
 import { parseWireSize, validateWireSize } from "../app/wire-size.ts";
 import { buildHarnessReportModel, renderHarnessReportHtml } from "../app/html-report.ts";
+import { buildHarnessPdfDocument } from "../app/pdf-report.ts";
 import { buildBomRows } from "../app/bom.ts";
 import { buildOnshapeCableWireExport, serializeOnshapeCableWireCsv } from "../app/onshape-export.ts";
 const SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><path d="M0 0L100 100"/></svg>';
@@ -94,12 +95,59 @@ test("labels, bi-colors and shared gauges use authoritative fields", () => {
   assert.equal(component(project, "b1").gauge, "14 AWG");
   const row = resolvePropertyRow(project, target), color = propertyColumns("conductors").find((column) => column.id === "color");
   assert.equal(propertyDisplay(color, row), "White / Blue (WHBU)");
-  assert.equal(row.twistedPair, "TP4");
+  assert.equal(row.twistedPair.designator, "TP4");
   const standalone = buildPropertyRows(project, "conductors").find((row) => row.component.id === "w2");
   edit(project, standalone.ref, "gauge", "0.5 mm²"); edit(project, standalone.ref, "length", "0.3 m");
   assert.equal(component(project, "w2").gauge, "0.5 mm²"); assert.equal(component(project, "w2").length, "0.3 m");
   const legacyWire = component(project, "w2"); legacyWire.wireCount = 2; legacyWire.conductorIds.push("legacy-second");
   assert.throws(() => edit(project, standalone.ref, "gauge", "14 AWG"), /read-only/);
+});
+
+test("twist pitch edits update all pair members, saved JSON, and both report formats", () => {
+  const project = fixture();
+  const second = makeComponent("wire", 3, "w3");
+  project.components.push(second);
+  project.twistedPairs.push({ id: "wire-pair", designator: "TP5", twistDirection: "Z",
+    members: [{ kind: "wire", wireId: "w2" }, { kind: "wire", wireId: "w3" }] });
+  const pitch = propertyColumns("conductors").find(column => column.id === "twistPitchMm");
+  assert.equal(pitch.title, "Twist pitch (mm)");
+  const rows = () => buildPropertyRows(project, "conductors");
+  const bundleMembers = () => rows().filter(row => row.component.id === "b1");
+  const wireMembers = () => rows().filter(row => ["w2", "w3"].includes(row.component.id));
+  const cableRow = rows().find(row => row.component.id === "w1");
+  assert.ok(propertyIsReadOnly(pitch, cableRow));
+  assert.equal(propertyDisplay(pitch, cableRow), "");
+  assert.throws(() => edit(project, cableRow.ref, pitch.id, "15"), /read-only/);
+  const wireMembersBeforeEdit = structuredClone(project.twistedPairs[1].members);
+  assert.equal(edit(project, bundleMembers()[0].ref, pitch.id, "17.375"), true);
+  assert.equal(edit(project, wireMembers()[1].ref, pitch.id, "0.6250"), true);
+  assert.deepEqual(bundleMembers().map(row => pitch.get(row)), [17.375, 17.375]);
+  assert.deepEqual(wireMembers().map(row => pitch.get(row)), [0.625, 0.625]);
+  assert.equal(edit(project, wireMembers()[0].ref, pitch.id, "0.6250"), false);
+  assert.deepEqual(project.twistedPairs[1].members, wireMembersBeforeEdit);
+
+  const restored = parseProjectFile(serializeProjectFile(project)).project;
+  assert.deepEqual(restored.twistedPairs, project.twistedPairs);
+  const report = buildHarnessReportModel(restored, SVG);
+  const html = renderHarnessReportHtml(report);
+  const pdf = JSON.stringify(buildHarnessPdfDocument(report).content);
+  for (const value of ["17.375 mm", "0.625 mm"]) {
+    assert.ok(html.includes(value));
+    assert.ok(pdf.includes(value));
+  }
+  assert.equal(edit(project, wireMembers()[0].ref, pitch.id, ""), true);
+  assert.deepEqual(wireMembers().map(row => pitch.get(row)), ["", ""]);
+  const cleared = parseProjectFile(serializeProjectFile(project)).project;
+  assert.equal(Object.hasOwn(cleared.twistedPairs[1], "twistPitchMm"), false);
+});
+
+test("twist pitch rejects nonpositive, nonfinite, and malformed numeric input", () => {
+  const project = fixture(), before = structuredClone(project.twistedPairs);
+  const target = ref("conductors", "b1", "b1-a");
+  for (const value of ["0", "-0", "-0.5", "NaN", "Infinity", "0x10", "20 mm", "1.5.2", "1e-9999"]) {
+    assert.throws(() => edit(project, target, "twistPitchMm", value), /greater than 0 mm/);
+    assert.deepEqual(project.twistedPairs, before);
+  }
 });
 
 test("invalid edits reject before touching the draft; structural fields cannot be changed", () => {

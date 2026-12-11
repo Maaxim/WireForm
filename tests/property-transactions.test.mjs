@@ -110,6 +110,55 @@ test("explicit conductor override creation is a real change even when it equals 
   assert.equal(getEffectiveBundleConductorLength(node(project, "bundle-1"), "bundle-1-c2"), "900 mm");
 });
 
+test("bulk pitch editing deduplicates selected pair members and skips unpaired conductors", () => {
+  const project = fixture();
+  const bundle = node(project, "bundle-1");
+  const wires = [1, 2, 3].map(index => makeComponent("wire", index + 10, `twist-wire-${index}`));
+  project.components.push(...wires);
+  project.twistedPairs.push({ id: "standalone", designator: "TP2", twistDirection: "Z",
+    members: wires.slice(0, 2).map(wire => ({ kind: "wire", wireId: wire.id })) });
+  const rows = buildPropertyRows(project, "conductors");
+  const refs = rows.map(row => row.ref);
+  assert.ok(bulkPropertyColumns("conductors", rows).some(column => column.id === "twistPitchMm"));
+  assert.ok(!bulkPropertyColumns("conductors", rows.filter(row => !row.twistedPair)).some(column => column.id === "twistPitchMm"));
+  const before = cloneProject(project);
+  const review = previewPropertyTransaction(project, createBulkPropertyTransaction("conductors", refs, { twistPitchMm: set("85.125") }));
+  assert.deepEqual(project, before);
+  assert.deepEqual(review.issues, []);
+  assert.equal(review.entries.length, 4, "every selected mate is checked for stale data");
+  assert.deepEqual(review.changes.map(change => change.row), ["TP1", "TP2"]);
+  assert.equal(applyPropertyTransaction(project, review), 2);
+  assert.deepEqual(project.twistedPairs.map(pair => pair.twistPitchMm), [85.125, 85.125]);
+  assert.equal(node(project, bundle.id), bundle, "pitch only stages pair records");
+  assert.equal(run(project, "conductors", refs, { twistPitchMm: set("85.1250") }).changes.length, 0);
+  assert.equal(run(project, "conductors", refs, { twistPitchMm: { action: "clear" } }).changes.length, 2);
+  assert.deepEqual(project, before);
+});
+
+test("pitch transactions reject conflicts, invalid values, and stale pair membership atomically", () => {
+  const project = fixture();
+  const refs = targets(project, "conductors").filter(ref => ref.componentId === "bundle-1");
+  const previewPitch = value => previewPropertyTransaction(project,
+    createBulkPropertyTransaction("conductors", refs, { twistPitchMm: set(value), label: set("Updated label") }));
+  for (const value of ["0", "-1", "NaN", "12 mm", ""]) {
+    const before = cloneProject(project);
+    assert.throws(() => applyPropertyTransaction(project, previewPitch(value)), /No changes were made/);
+    assert.deepEqual(project, before);
+  }
+  const conflict = createBulkPropertyTransaction("conductors", refs, { twistPitchMm: set("12") });
+  conflict.edits[1].newValue = "13";
+  assert.throws(() => applyPropertyTransaction(project, previewPropertyTransaction(project, conflict)), /Conflicting pitch updates/);
+  const review = previewPitch("26");
+  project.twistedPairs[0].id = "replacement";
+  assert.throws(() => applyPropertyTransaction(project, review), /since preview/);
+  const revalidated = previewPitch("26");
+  project.twistedPairs.push({ id: "new", designator: "TP2", twistDirection: "S",
+    members: refs.slice(2).map(ref => ({ kind: "bundle-conductor", bundleId: ref.componentId, conductorId: ref.conductorId })) });
+  const before = cloneProject(project);
+  assert.throws(() => applyPropertyTransaction(project, revalidated), /became editable since preview/);
+  assert.deepEqual(project, before);
+});
+
 test("invalid values or read-only targets reject the entire transaction without partial mutations", () => {
   const project = fixture(), original = structuredClone(project);
   const refs = targets(project, "bundles");

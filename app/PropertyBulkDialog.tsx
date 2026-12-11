@@ -94,11 +94,12 @@ export function PropertyBulkDialog({ project, category, session, onClose, onAppl
                   {column.editor === "color" ? <WireColorEditor code={value} onChange={updateValue} />
                     : column.editor === "gauge" ? <WireGaugeEditor value={value} onChange={updateValue} />
                     : column.editor === "length" ? <LengthValueEditor value={value} onChange={updateValue} />
-                    : column.editor === "number" ? <NumberValueEditor value={value} onChange={updateValue} />
+                    : column.editor === "number" ? <NumberValueEditor value={value} validate={column.validate} onChange={updateValue} />
                     : column.editor === "multiline" ? <textarea aria-label={`New ${column.title}`} rows={3} value={value} onChange={(event) => updateValue(event.target.value)} />
                     : <input aria-label={`New ${column.title}`} value={value} onChange={(event) => updateValue(event.target.value)} />}
                 </div>}
               </div>
+              {column.bulkSkipReadOnly && <small>{column.help}</small>}
               {action.action === "clear" && <small>{isBundleLength ? "Removes each individual override; it does not copy the current default." : "Removes the current value. The preview requires confirmation."}</small>}
             </div>;
           })}

@@ -273,7 +273,7 @@ export function PropertyEditorDialog(props: Props) {
           : editing.column.editor === "multiline" ? <textarea autoFocus aria-label="Cell value" rows={6} value={editing.value} onChange={(event) => setEditing({ ...editing, value: event.target.value })} />
           : editing.column.editor === "length" ? <LengthValueEditor value={editing.value} onChange={(value) => setEditing({ ...editing, value })} />
           : editing.column.editor === "gauge" ? <WireGaugeEditor value={editing.value} autoFocus onChange={(value) => setEditing({ ...editing, value })} />
-          : editing.column.editor === "number" ? <NumberValueEditor value={editing.value} autoFocus onChange={(value) => setEditing({ ...editing, value })} />
+          : editing.column.editor === "number" ? <NumberValueEditor value={editing.value} validate={editing.column.validate} autoFocus onChange={(value) => setEditing({ ...editing, value })} />
           : <input autoFocus aria-label="Cell value" value={editing.value} onChange={(event) => setEditing({ ...editing, value: event.target.value })} />}
         {error && <p className="property-edit-error" role="alert">{error}</p>}
         {editing.column.editor === "multiline" && <small>Enter: new line · Ctrl/⌘+Enter: save</small>}

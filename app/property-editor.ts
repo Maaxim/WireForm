@@ -1,9 +1,9 @@
 import { naturalCompare } from "./bom.ts";
 import { getBundleConductorLengthOverride, getEffectiveBundleConductorLength, withBundleConductorLengthOverride } from "./bundle-conductors.ts";
 import { parseLengthMeters } from "./length.ts";
-import { CABLE_KINDS, CONNECTOR_KINDS, MAX_PART_COMMENTS_LENGTH, type HarnessComponent, type HarnessProject } from "./model.ts";
+import { CABLE_KINDS, CONNECTOR_KINDS, MAX_PART_COMMENTS_LENGTH, type HarnessComponent, type HarnessProject, type TwistedPair } from "./model.ts";
 import { buildCommentParts, resolveCommentPart, setPartComments, type CommentPart, type CommentPartRef } from "./property-comment-parts.ts";
-import { findTwistedPairForBundleConductor, findTwistedPairForWire } from "./twisted-pair.ts";
+import { findTwistedPairForBundleConductor, findTwistedPairForWire, validateTwistPitchInput } from "./twisted-pair.ts";
 import { getWireColorDisplay, parseWireColor } from "./wire-colors.ts";
 import { parseWireSize, validateWireSize } from "./wire-size.ts";
 import { getConductorInsulationThickness, INSULATION_THICKNESS_HELP } from "./insulation-thickness.ts";
@@ -13,7 +13,7 @@ export const PROPERTY_CATEGORIES = ["connectors", "cables", "bundles", "conducto
 export type PropertyCategory = typeof PROPERTY_CATEGORIES[number];
 export interface PropertyRowRef { category: PropertyCategory; componentId: string; conductorId?: string; part?: CommentPartRef }
 export interface PropertyRow {
-  key: string; ref: PropertyRowRef; component: HarnessComponent; conductorIndex?: number; twistedPair: string; part?: CommentPart;
+  key: string; ref: PropertyRowRef; component: HarnessComponent; conductorIndex?: number; twistedPair?: TwistedPair; part?: CommentPart;
 }
 export type PropertyEditorType = "text" | "multiline" | "length" | "gauge" | "number" | "color" | "readonly";
 export interface PropertyColumn {
@@ -21,6 +21,7 @@ export interface PropertyColumn {
   get: (row: PropertyRow) => string | number;
   format?: (value: string | number) => string;
   readOnly?: (row: PropertyRow) => boolean;
+  bulkSkipReadOnly?: boolean;
   help?: string;
   validate?: (value: string) => string | undefined;
   normalize?: (value: string) => string;
@@ -35,7 +36,7 @@ export function propertyRowKey(ref: PropertyRowRef) {
 }
 function partRow(part: CommentPart): PropertyRow {
   const ref = { category: "bom-parts" as const, componentId: part.component.id, part: part.ref };
-  return { key: propertyRowKey(ref), ref, component: part.component, twistedPair: "", part };
+  return { key: propertyRowKey(ref), ref, component: part.component, part };
 }
 function matchesCategory(component: HarnessComponent, category: PropertyCategory) {
   return category === "connectors" ? CONNECTOR_KINDS.includes(component.kind)
@@ -49,7 +50,7 @@ function rowFor(project: HarnessProject, component: HarnessComponent, ref: Prope
   const pair = ref.category !== "conductors" ? undefined : component.kind === "bundle"
     ? findTwistedPairForBundleConductor(project, component.id, ref.conductorId!)
     : component.kind === "wire" && component.wireCount === 1 ? findTwistedPairForWire(project, component.id) : undefined;
-  return { key: propertyRowKey(ref), ref, component, conductorIndex: index, twistedPair: pair?.designator ?? "" };
+  return { key: propertyRowKey(ref), ref, component, conductorIndex: index, twistedPair: pair };
 }
 
 /** Derived references only; never clones project data or processes attachments. */
@@ -129,6 +130,20 @@ const insulation: PropertyColumn = {
     return a === "" ? b === "" ? 0 : -1 : b === "" ? 1 : Number(a) - Number(b);
   },
 };
+export const TWIST_PITCH_PROPERTY = "twistPitchMm";
+const twistPitch: PropertyColumn = {
+  id: TWIST_PITCH_PROPERTY, title: "Twist pitch (mm)", editor: "number", sizing: "compact",
+  help: "Applies to the whole twisted pair. Bulk edits skip conductors without a pair.",
+  get: row => row.twistedPair?.twistPitchMm ?? "",
+  readOnly: row => !row.twistedPair,
+  bulkSkipReadOnly: true,
+  validate: validateTwistPitchInput,
+  normalize: value => value.trim() && !validateTwistPitchInput(value) ? String(Number(value)) : value.trim(),
+  set: (_component, value, { twistedPair }) => {
+    if (value) twistedPair!.twistPitchMm = Number(value);
+    else delete twistedPair!.twistPitchMm;
+  },
+};
 export function propertyColumns(category: PropertyCategory): readonly PropertyColumn[] {
   if (category === "bom-parts") return [
     { ...designator, get: row => row.part!.reference },
@@ -157,7 +172,8 @@ export function propertyColumns(category: PropertyCategory): readonly PropertyCo
     { id: "lengthSource", title: "Length source", editor: "readonly", sizing: "content", get: (row) => row.component.kind === "bundle"
       ? getBundleConductorLengthOverride(row.component, row.ref.conductorId!) !== undefined ? "Override" : "Default"
       : row.component.kind === "cable" ? "Cable" : "Wire" },
-    { id: "twistedPair", title: "Twisted pair", editor: "readonly", sizing: "content", get: (row) => row.twistedPair },
+    { id: "twistedPair", title: "Twisted pair", editor: "readonly", sizing: "content", get: (row) => row.twistedPair?.designator ?? "" },
+    twistPitch,
     comments,
   ];
 }
@@ -184,7 +200,7 @@ export function validatePropertyEdit(project: HarnessProject, edit: PropertyEdit
   const clearingInherited = column.id === "length" && row.ref.category === "conductors" && row.component.kind === "bundle"
     && value === "" && getBundleConductorLengthOverride(row.component, row.ref.conductorId!) === undefined;
   const changed = !clearingInherited && value !== previous;
-  const error = changed ? column.validate?.(value) : undefined;
+  const error = changed || column.id === TWIST_PITCH_PROPERTY ? column.validate?.(value) : undefined;
   return { ...(error ? { error } : {}), changed: !error && changed, value, row, column };
 }
 /** Mutates ONLY the draft supplied by the application's existing update action. */

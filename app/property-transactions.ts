@@ -1,7 +1,7 @@
-import type { HarnessComponent, HarnessProject, TopologyLink } from "./model.ts";
+import type { HarnessComponent, HarnessProject, TopologyLink, TwistedPair } from "./model.ts";
 import { commentPartFor } from "./property-comment-parts.ts";
 import { getBundleConductorLengthOverride } from "./bundle-conductors.ts";
-import { PROPERTY_CATEGORIES, propertyColumns, propertyDisplay, propertyIsReadOnly, propertyRowKey, resolvePropertyRow,
+import { PROPERTY_CATEGORIES, TWIST_PITCH_PROPERTY, propertyColumns, propertyDisplay, propertyIsReadOnly, propertyRowKey, resolvePropertyRow,
   validatePropertyEdit, type PropertyCategory, type PropertyColumn, type PropertyEdit, type PropertyRow, type PropertyRowRef } from "./property-editor.ts";
 
 export type BulkFieldAction = { action: "keep" } | { action: "set"; value: string } | { action: "clear" };
@@ -28,15 +28,18 @@ export function textualProperty(column: PropertyColumn) {
   return Boolean(column.set && ["text", "multiline"].includes(column.editor));
 }
 export function bulkPropertyColumns(category: PropertyCategory, rows: readonly PropertyRow[]) {
-  // A mixed conductor selection cannot silently skip read-only cable members.
-  return propertyColumns(category).filter((column) => rows.length > 0 && rows.every((row) => !propertyIsReadOnly(column, row)));
+  return propertyColumns(category).filter((column) => rows.length > 0 &&
+    (column.bulkSkipReadOnly ? rows.some(row => !propertyIsReadOnly(column, row)) : rows.every(row => !propertyIsReadOnly(column, row))));
 }
 function snapshot(row: PropertyRow, column: PropertyColumn) {
   const bundleLength = column.id === "length" && row.ref.category === "conductors" && row.component.kind === "bundle";
+  const pair = column.id === TWIST_PITCH_PROPERTY ? row.twistedPair : undefined;
   return JSON.stringify([row.component.kind, row.component.designator, row.conductorIndex ?? null, column.get(row),
     bundleLength ? [getBundleConductorLengthOverride(row.component, row.ref.conductorId!) ?? null, row.component.length] : null,
-    row.part ? [row.part.reference, row.part.mpn, row.part.link?.from, row.part.link?.to] : null]);
+    row.part ? [row.part.reference, row.part.mpn, row.part.link?.from, row.part.link?.to] : null,
+    pair ? [pair.id, pair.designator, pair.members] : null]);
 }
+const editKey = (edit: PropertyEdit) => JSON.stringify([propertyRowKey(edit.target), edit.propertyId]);
 function uniqueTargets(targets: readonly PropertyRowRef[]) {
   return [...new Map(targets.map((target) => [propertyRowKey(target), structuredClone(target)])).values()];
 }
@@ -49,7 +52,8 @@ export function createBulkPropertyTransaction(category: PropertyCategory, target
 
 /** Preview reads scalar property data only. It never clones a project or decodes attachments. */
 export function previewPropertyTransaction(project: HarnessProject, transaction: PropertyEditTransaction): PropertyTransactionPreview {
-  const issues: PropertyTransactionIssue[] = [], entries: PropertyChange[] = [];
+  const issues: PropertyTransactionIssue[] = [], entries: PropertyChange[] = [], changes: PropertyChange[] = [];
+  const pairValues = new Map<string, string>();
   const scope = uniqueTargets(transaction.targets), keys = new Set(scope.map(propertyRowKey));
   const rows = new Map<string, PropertyRow | undefined>();
   const resolve = (target: PropertyRowRef) => {
@@ -65,32 +69,38 @@ export function previewPropertyTransaction(project: HarnessProject, transaction:
   const seen = new Set<string>();
   for (const edit of transaction.edits) {
     const row = resolve(edit.target), column = propertyColumns(transaction.category).find((column) => column.id === edit.propertyId);
-    const rowName = row ? propertyRowLabel(row) : edit.target.componentId;
+    const pair = column?.id === TWIST_PITCH_PROPERTY ? row?.twistedPair : undefined;
+    const rowName = pair?.designator || (row ? propertyRowLabel(row) : edit.target.componentId);
     const issue = (message: string) => issues.push({ target: { ...edit.target }, row: rowName, property: column?.title ?? edit.propertyId, message });
-    const key = JSON.stringify([propertyRowKey(edit.target), edit.propertyId]);
+    const key = editKey(edit);
     if (edit.target.category !== transaction.category || !keys.has(propertyRowKey(edit.target))) { issue("The edit is outside the reviewed category/selection."); continue; }
     if (seen.has(key)) { issue("Duplicate updates for the same property are not allowed in one transaction."); continue; }
     seen.add(key);
     if (edit.action !== undefined && edit.action !== "set" && edit.action !== "clear") { issue("Unsupported field action."); continue; }
     if (edit.action === "set" && typeof edit.newValue === "string" && !edit.newValue.trim()) { issue("Choose Clear value explicitly to remove a value."); continue; }
     if (edit.action === "clear" && edit.newValue !== "") { issue("A Clear operation must have an empty value."); continue; }
+    if (edit.action && row && column?.bulkSkipReadOnly && propertyIsReadOnly(column, row)) continue;
     const result = validatePropertyEdit(project, edit);
     if (result.error) { issue(result.error); continue; }
     if (!row || !column || !("value" in result)) { issue("This target or property no longer exists."); continue; }
     // Validate even matching requests: invalid input must never bypass a transaction.
     const invalid = column.validate?.(result.value!);
     if (invalid) { issue(invalid); continue; }
+    const duplicatePair = pair && pairValues.has(pair.id);
+    if (duplicatePair && pairValues.get(pair.id) !== result.value) { issue("Conflicting pitch updates for the same twisted pair."); continue; }
+    if (pair) pairValues.set(pair.id, result.value!);
     const inherit = edit.action === "clear" && edit.propertyId === "length" && row.ref.category === "conductors" && row.component.kind === "bundle";
     const inheritedBefore = row.ref.category === "conductors" && row.component.kind === "bundle" && edit.propertyId === "length"
       ? getBundleConductorLengthOverride(row.component, row.ref.conductorId!) === undefined : false;
     const explicitOverride = edit.action === "set" && edit.propertyId === "length" && row.ref.category === "conductors" && row.component.kind === "bundle";
-    entries.push({ edit: { ...edit, target: { ...edit.target }, newValue: result.value! }, row: rowName, property: column.title,
+    const entry = { edit: { ...edit, target: { ...edit.target }, newValue: result.value! }, row: rowName, property: column.title,
       previous: (propertyDisplay(column, row) || "(empty)") + (inheritedBefore ? " (bundle default)" : ""),
       next: inherit ? `${row.component.length || "(empty)"} (bundle default)` : (column.format?.(result.value!) ?? (result.value || "(empty)")) + (explicitOverride ? " (override)" : ""),
-      snapshot: snapshot(row, column), changed: result.changed || (explicitOverride && inheritedBefore) });
+      snapshot: snapshot(row, column), changed: result.changed || (explicitOverride && inheritedBefore) };
+    entries.push(entry);
+    if (entry.changed && !duplicatePair) changes.push(entry);
   }
-  const changes = entries.filter((entry) => entry.changed);
-  const changedObjects = new Set(changes.map((entry) => propertyRowKey(entry.edit.target))).size;
+  const changedObjects = new Set(entries.filter(entry => entry.changed).map(entry => propertyRowKey(entry.edit.target))).size;
   const matching = new Set(entries.map((entry) => propertyRowKey(entry.edit.target))).size;
   return { projectId: project.projectId,
     transaction: { category: transaction.category, targets: scope, edits: transaction.edits.map((edit) => ({ ...edit, target: { ...edit.target } })) },
@@ -101,12 +111,16 @@ export function validatePropertyPreview(project: HarnessProject, preview: Proper
   const latest = previewPropertyTransaction(project, preview.transaction);
   const issues = [...latest.issues];
   if (project.projectId !== preview.projectId) issues.push({ row: "Project", property: "Preview", message: "The project changed. Refresh and review this preview." });
-  const current = new Map(latest.entries.map((entry) => [JSON.stringify([propertyRowKey(entry.edit.target), entry.edit.propertyId]), entry]));
+  const current = new Map(latest.entries.map(entry => [editKey(entry.edit), entry]));
   for (const previous of preview.entries) {
-    const next = current.get(JSON.stringify([propertyRowKey(previous.edit.target), previous.edit.propertyId]));
+    const key = editKey(previous.edit);
+    const next = current.get(key);
+    current.delete(key);
     if (!next || next.snapshot !== previous.snapshot) issues.push({ target: previous.edit.target, row: previous.row, property: previous.property,
       message: "This value or its source changed since preview. Refresh and review the changes." });
   }
+  for (const next of current.values()) issues.push({ target: next.edit.target, row: next.row, property: next.property,
+    message: "This target became editable since preview. Refresh and review the changes." });
   if (preview.issues.length) issues.push(...preview.issues);
   return { latest, issues: [...new Map(issues.map((issue) => [JSON.stringify([issue.target, issue.row, issue.property, issue.message]), issue])).values()] };
 }
@@ -120,17 +134,24 @@ export class PropertyTransactionError extends Error {
   }
 }
 
-/** Validates twice (review + commit), stages affected components, then publishes once. */
+/** Validates twice (review + commit), stages affected records, then publishes once. */
 export function applyPropertyTransaction(draft: HarnessProject, preview: PropertyTransactionPreview) {
   const { latest, issues } = validatePropertyPreview(draft, preview);
   if (issues.length) throw new PropertyTransactionError(issues);
   if (!latest.changes.length) return 0;
   const staged = new Map<string, HarnessComponent>();
   const stagedLinks = new Map<string, TopologyLink>();
+  const stagedPairs = new Map<string, TwistedPair>();
   for (const change of latest.changes) {
     const result = validatePropertyEdit(draft, change.edit);
     if (result.error || !("row" in result)) throw new PropertyTransactionError([{ row: change.row, property: change.property, message: result.error ?? "Unable to resolve this property." }]);
     const row = result.row;
+    if (result.column.id === TWIST_PITCH_PROPERTY && row.twistedPair) {
+      const pair = { ...row.twistedPair };
+      result.column.set!(row.component, result.value!, { ...row, twistedPair: pair });
+      stagedPairs.set(pair.id, pair);
+      continue;
+    }
     const original = row.component;
     const link = row.part?.link;
     if (link) {
@@ -148,6 +169,7 @@ export function applyPropertyTransaction(draft: HarnessProject, preview: Propert
   }
   if (staged.size) draft.components = draft.components.map((component) => staged.get(component.id) ?? component);
   if (stagedLinks.size) draft.links = draft.links.map(link => stagedLinks.get(link.id) ?? link);
+  if (stagedPairs.size) draft.twistedPairs = draft.twistedPairs.map(pair => stagedPairs.get(pair.id) ?? pair);
   return latest.changes.length;
 }
 

@@ -24,11 +24,11 @@ export function LengthValueEditor({ value, onChange }: { value: string; onChange
 }
 
 /** Preserve unfinished/invalid numeric typing locally; never confuse it with Clear. */
-export function NumberValueEditor({ value, onChange, label = "Numeric value", autoFocus = false }: {
-  value: string; onChange: (value: string) => void; label?: string; autoFocus?: boolean;
+export function NumberValueEditor({ value, onChange, label = "Numeric value", autoFocus = false, validate = validateOptionalNonNegativeNumberInput }: {
+  value: string; onChange: (value: string) => void; label?: string; autoFocus?: boolean; validate?: (value: string) => string | undefined;
 }) {
   const input = useRef<HTMLInputElement>(null);
-  const error = validateOptionalNonNegativeNumberInput(value);
+  const error = validate(value);
   const errorId = useId();
   useEffect(() => {
     if (!input.current || (input.current.validity.badInput && value === "NaN")) return;
