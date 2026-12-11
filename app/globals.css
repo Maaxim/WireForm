@@ -3033,10 +3033,39 @@ select:focus-visible {
 .property-bulk-modal > header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 18px; border-bottom: 1px solid var(--line); }
 .property-bulk-modal h3 { margin: 0; font-size: 17px; }
 .property-bulk-modal > header > span { color: var(--muted); }
-.property-bulk-modal.bom-preview-modal { width: 97vw; }
-.bom-preview-table [data-sizing="compact"] { width: 1%; white-space: nowrap; }
-.bom-preview-table [data-sizing="content"] { width: 1%; }
-.bom-preview-table td:last-child { min-width: 20ch; }
+.property-bulk-backdrop.bom-preview-backdrop { padding: clamp(4px, 1vw, 16px); }
+.property-bulk-modal.bom-preview-modal {
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.bom-preview-scroll { min-width: 0; }
+.bom-preview-table {
+  width: 100%;
+  table-layout: auto;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.bom-preview-table th, .bom-preview-table td {
+  text-align: left;
+  vertical-align: top;
+  padding: 8px;
+  border: 1px solid var(--line);
+  white-space: pre-wrap;
+  overflow-wrap: normal;
+}
+.bom-preview-table th { background: var(--canvas); white-space: nowrap; }
+.bom-preview-table th[data-sizing="compact"],
+.bom-preview-table th[data-sizing="content"] {
+  /* Let the longest header or cell set the width and leave spare space to flexible columns. */
+  width: 1px;
+}
+.bom-preview-table td[data-sizing="compact"],
+.bom-preview-table td[data-sizing="content"] { white-space: nowrap; }
+.bom-preview-table th[data-sizing="flex"] { min-width: 16ch; }
+.bom-preview-table th[data-flex-weight="2"] { min-width: 25ch; }
 .property-bulk-body { overflow: auto; padding: 16px 18px; min-height: 0; }
 .property-bulk-field { display: grid; gap: 8px; min-width: 0; padding: 12px 0; border-bottom: 1px solid var(--line); }
 .property-bulk-controls { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(0, 2fr); align-items: start; gap: 12px; min-width: 0; }
@@ -3305,7 +3334,7 @@ select:focus-visible {
     display: block;
   }
 
-  .studio > :not(.desktop-notice) {
+  .studio > :not(.desktop-notice, .bom-preview-backdrop) {
     display: none;
   }
 

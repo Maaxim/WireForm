@@ -13,7 +13,7 @@ export function BomPreview({ rows, onClose, onDownload }: {
   }, []);
   const columns = REPORT_BOM_COLUMNS.filter(column =>
     column.heading === "Comments" || !column.optional || rows.some((row, index) => column.value(row, index) !== ""));
-  return <div className="property-bulk-backdrop" onMouseDown={event => {
+  return <div className="property-bulk-backdrop bom-preview-backdrop" onMouseDown={event => {
     if (event.target === event.currentTarget) onClose();
   }}>
     <section ref={dialog} className="property-bulk-modal bom-preview-modal" aria-label="Bill of Materials preview"
@@ -29,9 +29,10 @@ export function BomPreview({ rows, onClose, onDownload }: {
         }
       }}>
       <header><h3>Bill of Materials</h3></header>
-      <div className="property-bulk-body">
-        <table className="property-preview-table bom-preview-table"><thead><tr>
-          {columns.map(column => <th key={column.heading} scope="col" data-sizing={column.layout.sizing}>{column.heading}</th>)}
+      <div className="property-bulk-body bom-preview-scroll">
+        <table className="bom-preview-table"><thead><tr>
+          {columns.map(column => <th key={column.heading} scope="col" data-sizing={column.layout.sizing}
+            data-flex-weight={column.layout.flexWeight}>{column.heading}</th>)}
         </tr></thead><tbody>
           {rows.map((row, index) => <tr key={index}>{columns.map(column =>
             <td key={column.heading} data-sizing={column.layout.sizing}>{column.value(row, index)}</td>)}</tr>)}
