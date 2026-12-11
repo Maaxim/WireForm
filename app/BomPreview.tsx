@@ -2,13 +2,14 @@ import { useEffect, useRef } from "react";
 import type { BomRow } from "./bom";
 import { REPORT_BOM_COLUMNS } from "./html-report";
 
-export function BomPreview({ rows, onClose, onDownload }: {
-  rows: BomRow[]; onClose: () => void; onDownload: () => void;
+export function BomPreview({ rows, item, onClose, onDownload }: {
+  rows: BomRow[]; item?: number; onClose: () => void; onDownload: () => void;
 }) {
   const dialog = useRef<HTMLElement>(null);
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
     dialog.current?.focus();
+    dialog.current?.querySelector('[data-located-item="true"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
     return () => previous?.focus();
   }, []);
   const columns = REPORT_BOM_COLUMNS.filter(column =>
@@ -34,7 +35,7 @@ export function BomPreview({ rows, onClose, onDownload }: {
           {columns.map(column => <th key={column.heading} scope="col" data-sizing={column.layout.sizing}
             data-flex-weight={column.layout.flexWeight}>{column.heading}</th>)}
         </tr></thead><tbody>
-          {rows.map((row, index) => <tr key={index}>{columns.map(column =>
+          {rows.map((row, index) => <tr key={index} data-located-item={item === index + 1 ? "true" : undefined}>{columns.map(column =>
             <td key={column.heading} data-sizing={column.layout.sizing}>{column.value(row, index)}</td>)}</tr>)}
           {!rows.length && <tr><td colSpan={columns.length}>No BOM items are defined.</td></tr>}
         </tbody></table>

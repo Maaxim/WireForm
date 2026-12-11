@@ -24,16 +24,24 @@ interface Props {
   validation: { errors: string[]; warnings: string[] };
   identityClipboard: PartIdentitySnapshot | null;
   onCopyIdentity: (componentId: string) => void;
+  initialComponentId?: string;
 }
 interface EditingCell { row: PropertyRow; column: PropertyColumn; value: string; x: number; y: number }
 const categoryTitle = (value: PropertyCategory) => value === "bom-parts" ? "BOM Parts" : value.charAt(0).toUpperCase() + value.slice(1);
 
 export function PropertyEditorDialog(props: Props) {
-  const [category, setCategory] = useState<PropertyCategory>("connectors");
+  const initialComponent = props.project.components.find(component => component.id === props.initialComponentId);
+  const [category, setCategory] = useState<PropertyCategory>(() => {
+    if (initialComponent?.kind === "wire") return "conductors";
+    if (initialComponent?.kind === "bundle") return "bundles";
+    if (initialComponent?.kind === "cable") return "cables";
+    return "connectors";
+  });
   const [search, setSearch] = useState("");
-  const [filterColumn, setFilterColumn] = useState("");
-  const [filterValue, setFilterValue] = useState<string | undefined>();
-  const [sort, setSort] = useState({ column: "designator", descending: false });
+  const designatorColumn = category === "conductors" ? "parent" : "designator";
+  const [filterColumn, setFilterColumn] = useState(initialComponent ? designatorColumn : "");
+  const [filterValue, setFilterValue] = useState<string | undefined>(initialComponent?.designator);
+  const [sort, setSort] = useState({ column: designatorColumn, descending: false });
   const [selection, setSelection] = useState<{ key: string; column: number } | null>(null);
   const [editing, setEditing] = useState<EditingCell | null>(null);
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(() => new Set());

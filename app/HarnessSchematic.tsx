@@ -9,10 +9,13 @@ import { buildHarnessSchematicScene, SCHEMATIC_LOCATION_NOTE, type PlacedSchemat
 import { projectOntoSchematicPath, type SchematicPath } from "./schematic-paths";
 import { SchematicSceneDrawing } from "./SchematicSceneDrawing";
 
-export function HarnessViewTabs({ schematic, onChange }: { schematic: boolean; onChange: (schematic: boolean) => void }) {
+export function HarnessViewTabs({ schematic, onChange, assembly, onAssembly }: {
+  schematic: boolean; onChange: (schematic: boolean) => void; assembly?: boolean; onAssembly?: () => void;
+}) {
   return <nav className="harness-view-tabs" aria-label="Harness views">
-    <button type="button" aria-pressed={!schematic} onClick={() => onChange(false)}>Harness Topology</button>
-    <button type="button" aria-pressed={schematic} onClick={() => onChange(true)}>Harness Schematic</button>
+    <button type="button" aria-pressed={!schematic && !assembly} onClick={() => onChange(false)}>Harness Topology</button>
+    <button type="button" aria-pressed={schematic && !assembly} onClick={() => onChange(true)}>Harness Schematic</button>
+    {onAssembly && <button type="button" aria-pressed={Boolean(assembly)} onClick={onAssembly}>Assembly Overview</button>}
   </nav>;
 }
 
@@ -20,6 +23,7 @@ interface Props {
   project: HarnessProject;
   onLayoutChange: (layout: HarnessSchematicLayout) => void;
   onTopology: () => void;
+  onAssembly: () => void;
   onUndo: () => void;
   onRedo: () => void;
   canUndo: boolean;
@@ -28,7 +32,7 @@ interface Props {
 type NodeSelection = { kind: "connector" | "junction" | "annotation"; id: string; adjust?: "marker" | "label" };
 type Drag = { pointerId: number; start: Point; startPosition: Point; node?: NodeSelection; layout: HarnessSchematicLayout; annotation?: PlacedSchematicAnnotation; path?: SchematicPath };
 
-export function HarnessSchematic({ project, onLayoutChange, onTopology, onUndo, onRedo, canUndo, canRedo }: Props) {
+export function HarnessSchematic({ project, onLayoutChange, onTopology, onAssembly, onUndo, onRedo, canUndo, canRedo }: Props) {
   const graph = useMemo(() => deriveHarnessSchematic({ components: project.components, links: project.links }), [project.components, project.links]);
   const layout = useMemo(() => reconcileSchematicLayout(graph, project.schematicLayout), [graph, project.schematicLayout]);
   const [preview, setPreview] = useState<{ base: HarnessSchematicLayout; layout: HarnessSchematicLayout } | null>(null);
@@ -161,7 +165,7 @@ export function HarnessSchematic({ project, onLayoutChange, onTopology, onUndo, 
   };
   return <section className="harness-schematic" aria-label="Harness Schematic" data-testid="harness-schematic">
     <header className="schematic-toolbar">
-      <HarnessViewTabs schematic onChange={schematic => { if (!schematic) onTopology(); }} />
+      <HarnessViewTabs schematic onChange={schematic => { if (!schematic) onTopology(); }} onAssembly={onAssembly} />
       <div className="schematic-actions">
         <label className="schematic-component-toggle"><input type="checkbox" checked={showComponents} onChange={event => setShowComponents(event.target.checked)} /> Show assembly components</label>
         <button onClick={onUndo} disabled={!canUndo} aria-label="Undo schematic layout">Undo</button>

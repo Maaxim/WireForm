@@ -6,12 +6,13 @@ import {
   type BomApprovedAlternative,
   type BomRow,
 } from "./bom.ts";
+import { buildAssemblyOverview } from "./assembly-overview.ts";
+import { buildAssemblyOverviewReport, type ReportAssemblyComponent, type ReportAssemblyLine } from "./assembly-overview-report.ts";
 import {
   additionalComponentModeLabel,
   additionalComponentQuantity,
-  placementConductorText,
+  formatAdditionalComponentPlacement,
 } from "./additional-components.ts";
-import { centerPlacementText } from "./additional-component-placement.ts";
 import {
   componentApprovedAlternatives,
   formatApprovedAlternatives,
@@ -68,7 +69,8 @@ import {
 import { getEffectiveBundleConductorLength } from "./bundle-conductors.ts";
 import { buildHarnessSchematicScene, renderSchematicSvg, SCHEMATIC_LOCATION_NOTE, type HarnessSchematicScene } from "./schematic-scene.ts";
 import type { PlacedSchematicAnnotation } from "./schematic-scene.ts";
-import { shouldIncludeHarnessSchematic, shouldIncludeRevisionHistory, type ReportExportOptions } from "./report-export-options.ts";
+import { buildHarnessAssemblyDrawing, type AssemblyDrawingSheet } from "./assembly-drawing.ts";
+import { shouldIncludeAssemblyOverview, shouldIncludeHarnessAssemblyDrawing, shouldIncludeHarnessSchematic, shouldIncludeRevisionHistory, type ReportExportOptions } from "./report-export-options.ts";
 import { buildReportRevisionHistory, REVISION_HISTORY_COLUMNS, type ReportRevisionHistoryEntry } from "./revision-history-report.ts";
 import { requireValidPurchasedAssemblies, manufacturingProject, isFactoryConnectorLock } from "./purchased-assemblies.ts";
 import { addPurchasedAssemblyCallouts, addPurchasedAssemblyDiagramSvg, buildPurchasedAssemblyReport, PURCHASED_ASSEMBLY_COLUMNS, type ReportPurchasedAssembly } from "./purchased-assembly-report.ts";
@@ -214,6 +216,8 @@ export interface HarnessReportModel {
   twistedPairs: ReportTwistedPair[];
   terminations: ReportTermination[];
   bomRows: BomRow[];
+  assemblyOverview: ReportAssemblyComponent[];
+  assemblyDrawing: AssemblyDrawingSheet[];
   harnessImages: ReportHarnessImage[];
 }
 
@@ -558,58 +562,15 @@ function buildCables(project: HarnessProject, bom: ReportBom, include: (componen
           },
         ),
         additionalComponents: (component.additionalComponents ?? []).map(
-          (additional) => {
-            const placement = additional.placement;
-            const placementParts: string[] = [];
-            if (placement?.end === "center") placementParts.push(centerPlacementText(component, placement));
-            else if (placement?.end === "both") placementParts.push("Both ends");
-            else if (placement?.end === "from") {
-              placementParts.push(
-                placement.offsetMm !== undefined
-                  ? `${placement.offsetMm} mm from ${fromEnd || "from"} end`
-                  : `At ${fromEnd || "from"} end`,
-              );
-            } else if (placement?.end === "to") {
-              placementParts.push(
-                placement.offsetMm !== undefined
-                  ? `${placement.offsetMm} mm from ${toEnd || "to"} end`
-                  : `At ${toEnd || "to"} end`,
-              );
-            } else if (placement?.scope) {
-              placementParts.push(
-                placement.scope === "termination"
-                  ? "At terminations"
-                  : placement.scope === "wire"
-                    ? "On conductors"
-                    : "On cable",
-              );
-            }
-            if (
-              placement?.offsetMm !== undefined &&
-              placement.end !== "from" &&
-              placement.end !== "to" &&
-              placement.end !== "center"
-            ) {
-              placementParts.push(`${placement.offsetMm} mm offset`);
-            }
-            if (placement?.pieceLengthMm !== undefined) {
-              placementParts.push(`${placement.pieceLengthMm} mm piece(s)`);
-            }
-            const conductors = placementConductorText(placement);
-            if (conductors) placementParts.push(conductors);
-            if (placement?.note) placementParts.push(placement.note);
-            return {
-              ...additionalComponentEntry(project, component, additional, bom),
-              manufacturer: additional.manufacturer ?? "",
-              mpn: additional.mpn ?? additional.pn ?? "",
-              description: additional.subtype ?? "",
-              baseQuantity: additional.qty ?? 1,
-              quantityMode: additionalComponentModeLabel(
-                additional.qtyMultiplier,
-              ),
-              placement: placementParts.join("; "),
-            };
-          },
+          (additional) => ({
+            ...additionalComponentEntry(project, component, additional, bom),
+            manufacturer: additional.manufacturer ?? "",
+            mpn: additional.mpn ?? additional.pn ?? "",
+            description: additional.subtype ?? "",
+            baseQuantity: additional.qty ?? 1,
+            quantityMode: additionalComponentModeLabel(additional.qtyMultiplier),
+            placement: formatAdditionalComponentPlacement(component, additional.placement, fromEnd, toEnd),
+          }),
         ),
         approvedAlternatives: componentApprovedAlternatives(component).map(
           ({ manufacturer, mpn, note }) => ({ manufacturer, mpn, note }),
@@ -928,6 +889,7 @@ export function buildHarnessReportModel(
     buildHarnessSchematicScene(manufacturing), purchasedAssemblies, accessoryGroups, bom.rows,
   );
   const manufacturingDiagram = prepareHarnessDiagramSvg(manufacturing, diagramSvg);
+  const assembly = buildAssemblyOverview(project, { bom, classification }).root;
   return {
     ...(classification.assemblies.length ? { purchasedAssemblies, assemblyAccessories: accessoryGroups } : {}),
     project: {
@@ -945,6 +907,8 @@ export function buildHarnessReportModel(
     twistedPairs: buildTwistedPairs(manufacturing),
     terminations: buildTerminations(instructions),
     bomRows: bom.rows,
+    assemblyOverview: buildAssemblyOverviewReport(assembly),
+    assemblyDrawing: buildHarnessAssemblyDrawing(project, assembly, bom),
     harnessImages: buildHarnessImages(project),
   };
 }
@@ -975,6 +939,24 @@ export function renderWireColorHtml(code: string) {
   )}" aria-hidden="true"></span><span>${escapeHtml(
     getWireColorDisplay(code),
   )}</span></span>`;
+}
+
+function renderAssemblyLine(line: ReportAssemblyLine, primary: boolean) {
+  const label = escapeHtml(line.label);
+  const title = primary ? `<strong>${label}</strong>` : label;
+  const description = line.description ? ` — ${escapeHtml(line.description)}` : "";
+  const color = line.color ? ` · ${renderWireColorHtml(line.color)}` : "";
+  return `${title}${description}${color}${line.facts.map(value => ` · ${escapeHtml(value)}`).join("")}`;
+}
+
+function renderAssemblyOverview(components: readonly ReportAssemblyComponent[]) {
+  const groups = components.map(component =>
+    `<div class="report-assembly-group${component.children.length <= 6 ? " report-assembly-short" : ""}">
+<h3 class="report-assembly-primary">${renderAssemblyLine(component.heading, true)}</h3>
+${component.children.map(line =>
+    `<div class="report-assembly-line" style="--assembly-depth:${line.depth}">${renderAssemblyLine(line, false)}</div>`).join("\n")}
+</div>`);
+  return `<section class="report-section" id="assembly-overview"><h2>Assembly Overview</h2>${groups.join("\n")}</section>`;
 }
 
 function renderTable<Row>(
@@ -1434,6 +1416,16 @@ function cableConductorsSection(cable: ReportCable) {
 }
 
 const REPORT_CSS = `
+.report-assembly-group{margin:0 0 7px;font-size:.86rem}
+.report-assembly-group:last-child{margin-bottom:0}
+.report-assembly-primary,.report-assembly-line{white-space:pre-wrap;overflow-wrap:break-word}
+.report-assembly-primary{margin:0;padding:4px 7px;background:#eef3f4;font-size:inherit;font-weight:400;break-after:avoid}
+.report-assembly-line{padding:1px 7px 1px calc(7px + var(--assembly-depth) * 1.05rem);break-inside:avoid}
+.report-assembly-group .wire-color-value{vertical-align:middle;white-space:normal}
+@media print{.report-assembly-short{break-inside:avoid}}
+.assembly-drawing-sheet{margin:0 0 16px;max-width:100%;overflow:auto}
+.assembly-drawing-sheet svg{display:block;width:100%;min-width:620px;height:auto}
+@media print{.assembly-drawing-sheet{overflow:visible;break-inside:avoid}.assembly-drawing-sheet svg{min-width:0}}
 .report-revision-identifier{display:inline-block;width:max-content;max-width:18ch;white-space:pre-wrap;overflow-wrap:anywhere}
 .cable-additional-components h3 span{font-weight:bold}
 :root{color-scheme:light;font-family:Inter,Segoe UI,Arial,sans-serif;color:#17212b;background:#fff;font-size:14px}
@@ -1763,6 +1755,8 @@ export function renderHarnessReportHtml(model: HarnessReportModel, options: Repo
     metadataItem("Revision", model.project.revision) +
     metadataItem("Company", model.project.company);
   const includeRevisionHistory = shouldIncludeRevisionHistory(options) && model.revisionHistory.length > 0;
+  const includeAssemblyOverview = shouldIncludeAssemblyOverview(options) && model.assemblyOverview.length > 0;
+  const includeAssemblyDrawing = shouldIncludeHarnessAssemblyDrawing(options) && model.assemblyDrawing.length > 0;
   const revisionHistorySection = includeRevisionHistory
     ? `<section class="report-section" id="revision-history"><h2>Revision History</h2>${renderTable(model.revisionHistory, [
         { ...REVISION_HISTORY_COLUMNS[0], render: row => `<span class="report-revision-identifier">${escapeHtml(row.revision)}</span>` },
@@ -1789,11 +1783,15 @@ export function renderHarnessReportHtml(model: HarnessReportModel, options: Repo
 <h1>${escapeHtml(title)}</h1>
 <p class="subtitle">WireForm harness engineering report</p>
 ${projectMetadata ? `<dl class="metadata">${projectMetadata}</dl>` : ""}
-<nav class="toc" aria-label="Report contents"><strong>Contents</strong>${includeRevisionHistory ? '<a href="#revision-history">Revision history</a>' : ""}<a href="#diagram">Diagram</a>${includeHarnessSchematic ? '<a href="#harness-schematic">Harness schematic</a>' : ""}<a href="#connection-mapping">Connection mapping</a><a href="#connectors">Connectors</a><a href="#cables">Cables / wires</a><a href="#twisted-pairs">Twisted pairs</a><a href="#terminations">Terminations</a><a href="#bom">BOM</a>${notesLink}${imagesLink}</nav>
+<nav class="toc" aria-label="Report contents"><strong>Contents</strong>${includeRevisionHistory ? '<a href="#revision-history">Revision history</a>' : ""}<a href="#diagram">Diagram</a>${includeAssemblyDrawing ? '<a href="#harness-assembly-drawing">Harness Assembly Drawing</a>' : ""}${includeHarnessSchematic ? '<a href="#harness-schematic">Harness schematic</a>' : ""}<a href="#connection-mapping">Connection mapping</a><a href="#connectors">Connectors</a><a href="#cables">Cables / wires</a><a href="#twisted-pairs">Twisted pairs</a><a href="#terminations">Terminations</a><a href="#bom">BOM</a>${includeAssemblyOverview ? '<a href="#assembly-overview">Assembly Overview</a>' : ""}${notesLink}${imagesLink}</nav>
 </header>
 <main>
 ${revisionHistorySection}
 <section class="report-section" id="diagram"><h2>Harness Diagram</h2><div class="diagram">${model.diagramSvg}</div></section>
+${includeAssemblyDrawing ? `<section class="report-section" id="harness-assembly-drawing">
+<h2>Harness Assembly Drawing</h2>
+${model.assemblyDrawing.map(sheet => `<figure class="assembly-drawing-sheet">${sanitizeDiagramSvg(sheet.svg)}</figure>`).join("\n")}
+</section>` : ""}
 ${includeHarnessSchematic ? renderSchematicReportSection(model.schematic) : ""}
 ${connectionMappingSection}
 <section id="connectors"><h2>Connectors</h2>${
@@ -1811,6 +1809,7 @@ ${model.purchasedAssemblies?.length ? `<section class="report-section" id="purch
 <section class="report-section" id="twisted-pairs"><h2>Twisted Pairs</h2>${renderTable(model.twistedPairs, twistedPairColumns, "No twisted-pair relationships are defined.")}</section>
 <section class="report-section" id="terminations"><h2>Terminations</h2>${renderTable(model.terminations, terminationColumns, "No explicit termination metadata is assigned.")}</section>
 <section class="report-section" id="bom"><h2>Bill of Materials</h2>${renderTable(sortBomRows(model.bomRows), REPORT_BOM_COLUMNS, "No BOM items are defined.")}</section>
+${includeAssemblyOverview ? renderAssemblyOverview(model.assemblyOverview) : ""}
 ${notesSection}
 ${imagesSection}
 <p class="report-footer">Generated by WireForm · self-contained offline report</p>

@@ -10,7 +10,7 @@ import {
 } from "./model.ts";
 import { getEffectiveBundleConductorLength } from "./bundle-conductors.ts";
 import { parseLengthMeters } from "./length.ts";
-import { resolveCenterPlacement } from "./additional-component-placement.ts";
+import { centerPlacementText, resolveCenterPlacement } from "./additional-component-placement.ts";
 
 export { parseLengthMeters } from "./length.ts";
 
@@ -253,6 +253,29 @@ export function placementConductorText(
   return placement?.wireIds?.length
     ? `Conductors ${placement.wireIds.join(", ")}`
     : "";
+}
+
+export function formatAdditionalComponentPlacement(
+  owner: HarnessComponent,
+  placement: AdditionalComponentPlacement | undefined,
+  fromEnd = "",
+  toEnd = "",
+) {
+  if (!placement) return "";
+  const parts: string[] = [];
+  if (placement.end === "center") parts.push(centerPlacementText(owner, placement));
+  else if (placement.end === "both") parts.push("Both ends");
+  else if (placement.end === "from" || placement.end === "to") {
+    const end = placement.end === "from" ? fromEnd || "from" : toEnd || "to";
+    parts.push(placement.offsetMm !== undefined ? `${placement.offsetMm} mm from ${end} end` : `At ${end} end`);
+  } else if (placement.scope) {
+    parts.push({ termination: "At terminations", wire: "On conductors", cable: "On cable" }[placement.scope]);
+  }
+  if (placement.offsetMm !== undefined && placement.end !== "from" && placement.end !== "to" && placement.end !== "center") {
+    parts.push(`${placement.offsetMm} mm offset`);
+  }
+  if (placement.pieceLengthMm !== undefined) parts.push(`${placement.pieceLengthMm} mm piece(s)`);
+  return [...parts, placementConductorText(placement), placement.note].filter(Boolean).join("; ");
 }
 
 export function validateAdditionalComponents(project: HarnessProject) {

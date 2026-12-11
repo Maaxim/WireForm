@@ -211,16 +211,14 @@ function cableContribution(
 
 function cableContributions(component: HarnessComponent): BomContribution[] {
   if (component.kind !== "bundle") return [cableContribution(component)];
-  return Array.from({ length: component.wireCount }, (_, index) => {
-    const conductorId = component.conductorIds[index];
-    return cableContribution(
-      component,
-      conductorId
-        ? getEffectiveBundleConductorLength(component, conductorId)
-        : component.length,
-      component.colors[index] ?? "",
-    );
-  });
+  return Array.from({ length: component.wireCount }, (_, index) => bundleConductorContribution(component, index));
+}
+
+function bundleConductorContribution(component: HarnessComponent, index: number) {
+  const conductorId = component.conductorIds[index];
+  return cableContribution(component,
+    conductorId ? getEffectiveBundleConductorLength(component, conductorId) : component.length,
+    component.colors[index] ?? "");
 }
 
 function partContribution(
@@ -266,6 +264,14 @@ function additionalContribution(
   };
 }
 
+function assemblyContribution(component: HarnessComponent): BomContribution {
+  const data = component.purchasedAssembly!;
+  return { category: "Purchased Cable Assembly", manufacturer: clean(data.manufacturer), mpn: clean(data.mpn),
+    description: clean(data.description), identityDescription: clean(data.description), quantity: 1, unit: "pcs",
+    designators: [component.designator], notes: "", comments: [component.comments, data.comments],
+    approvedAlternatives: data.approvedAlternatives?.map(({ manufacturer, mpn, note }) => ({ manufacturer, mpn, note })) };
+}
+
 function terminationReference(
   project: HarnessProject,
   link: HarnessProject["links"][number],
@@ -307,6 +313,12 @@ function groupingKey(contribution: BomContribution) {
     contribution.unit,
     canonicalApprovedAlternativeSet(contribution.approvedAlternatives),
   ]);
+}
+
+export function bomPartIdentity(part: TerminationPart & { unit?: string }, category: string) {
+  const contribution = partContribution(part, category, 1, []);
+  contribution.unit = clean(part.unit) || "pcs";
+  return groupingKey(contribution);
 }
 
 function addComments(group: AggregatedContribution, contribution: BomContribution) {
@@ -427,11 +439,7 @@ function buildProcurementRows(
   for (const component of project.components) {
     if (omittedSubgraphOnly && !assembly.parentIds.has(component.id) && !assembly.connectorIds.has(component.id)) continue;
     if (assembly.parentIds.has(component.id)) {
-      const data = component.purchasedAssembly!;
-      contributions.push({ category: "Purchased Cable Assembly", manufacturer: clean(data.manufacturer), mpn: clean(data.mpn),
-        description: clean(data.description), identityDescription: clean(data.description), quantity: 1, unit: "pcs",
-        designators: [component.designator], notes: "", comments: [component.comments, data.comments],
-        approvedAlternatives: data.approvedAlternatives?.map(({ manufacturer, mpn, note }) => ({ manufacturer, mpn, note })) });
+      contributions.push(assemblyContribution(component));
     } else if (!assembly.connectorIds.has(component.id)) contributions.push(
       ...(CABLE_KINDS.includes(component.kind)
         ? cableContributions(component)
@@ -518,13 +526,24 @@ export function buildReportBom(project: HarnessProject) {
   const rowsByKey = new Map<string, BomRow>();
   const rows = buildProcurementRows(project, false, rowsByKey);
   const itemNumbers = new Map(rows.map((row, index) => [row, index + 1]));
+  const itemNumber = (key: string) => {
+    const row = rowsByKey.get(key);
+    return row && itemNumbers.get(row);
+  };
   return {
     rows,
     additionalComponentItemNumber(part: TerminationPart & { unit?: string }) {
-      const contribution = partContribution(part, "Additional component", 1, []);
-      contribution.unit = clean(part.unit) || "pcs";
-      const row = rowsByKey.get(groupingKey(contribution));
-      return row && itemNumbers.get(row);
+      return itemNumber(bomPartIdentity(part, "Additional component"));
+    },
+    partItemNumber(part: TerminationPart, defaultCategory: string) {
+      return itemNumber(bomPartIdentity(part, defaultCategory));
+    },
+    componentItemNumber(component: HarnessComponent, conductorIndex?: number) {
+      if (component.kind === "bundle" && component.procurementType !== "purchasedAssembly" && conductorIndex === undefined) return undefined;
+      const contribution = component.procurementType === "purchasedAssembly" ? assemblyContribution(component)
+        : component.kind === "bundle" ? bundleConductorContribution(component, conductorIndex!)
+        : CABLE_KINDS.includes(component.kind) ? cableContribution(component) : baseComponentContribution(component);
+      return itemNumber(groupingKey(contribution));
     },
   };
 }

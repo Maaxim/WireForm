@@ -57,8 +57,9 @@ for (const kind of ["cable", "bundle"]) {
     assert.deepEqual(report.bomRows, buildBomRows(project));
     assert.equal(report.schematic.graph.groups.length, 1);
     assert.ok(!report.schematic.graph.connectors.some(node => node.id === "j1"));
-    const html = renderHarnessReportHtml(report, { includeHarnessSchematic: true });
-    const pdf = JSON.stringify(buildHarnessPdfDocument(report, { includeHarnessSchematic: true }));
+    const options = { includeHarnessSchematic: true, includeAssemblyOverview: false, includeHarnessAssemblyDrawing: false };
+    const html = renderHarnessReportHtml(report, options);
+    const pdf = JSON.stringify(buildHarnessPdfDocument(report, options));
     for (const output of [html, pdf, serializeBomCsv(report.bomRows)]) {
       for (const text of ["FACTORY-SIGNAL", "FACTORY-CONTACT", "FACTORY-HOUSING", "FACTORY-LOCK", "RAW-CABLE-PN", "FACTORY-TP"]) assert.ok(!output.includes(text), text);
       for (const text of ["PATCH-CAT6A-1M", "EXTERNAL-FERRITE", "EXTERNAL-LABEL", "EXTERNAL-CONNECTOR-LABEL", "NORMAL-CONTACT"]) assert.ok(output.includes(text), text);

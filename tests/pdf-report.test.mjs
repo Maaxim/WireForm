@@ -255,7 +255,7 @@ test("PDF diagram orientation chooses the larger printable scale and restores po
 });
 
 test("every report table fills its active page width including landscape BOM and content-only tables", () => {
-  const definition = pdfReport.buildHarnessPdfDocument(htmlReport.buildHarnessReportModel(projectFixture(), SAFE_SVG), { includeHarnessSchematic: true });
+  const definition = pdfReport.buildHarnessPdfDocument(htmlReport.buildHarnessReportModel(projectFixture(), SAFE_SVG), { includeHarnessSchematic: true, includeAssemblyOverview: false });
   let orientation = definition.pageOrientation;
   function check(content, available) {
     if (!content || typeof content !== "object") return;
@@ -687,7 +687,7 @@ test("PDF BOM is the shared model output and alternatives do not add quantity", 
 
 test("all PDF engineering tables repeat headers and footer has page numbering", () => {
   const report = htmlReport.buildHarnessReportModel(projectFixture(), SAFE_SVG);
-  const definition = pdfReport.buildHarnessPdfDocument(report);
+  const definition = pdfReport.buildHarnessPdfDocument(report, { includeAssemblyOverview: false });
   const tables = findNodes(definition.content, (node) => node.table?.body);
   assert.ok(tables.length >= 8);
   for (const node of tables) {

@@ -85,7 +85,13 @@ try {
   await command("Emulation.setDeviceMetricsOverride", { width: 1700, height: 1050, deviceScaleFactor: 1, mobile: false });
   await command("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: output });
   await saved(); await evaluate("window.confirm=()=>true");
-  if (process.argv.includes("--twist-pitch")) {
+  if (process.argv.includes("--assembly-drawing")) {
+    const { runAssemblyDrawingChecks } = await import("./browser-assembly-drawing-smoke.mjs");
+    await runAssemblyDrawingChecks({ command, evaluate, click, load, readProject, waitFor, setValue, flush, output, exceptions });
+  } else if (process.argv.includes("--assembly-overview")) {
+    const { runAssemblyOverviewChecks } = await import("./browser-assembly-overview-smoke.mjs");
+    await runAssemblyOverviewChecks({ command, evaluate, click, load, saved, readProject, waitFor, setValue, begin, save, flush, output, exceptions });
+  } else if (process.argv.includes("--twist-pitch")) {
     const { runTwistPitchChecks } = await import("./browser-twist-pitch-smoke.mjs");
     await runTwistPitchChecks({ evaluate, click, load, saved, readProject, waitFor, setValue, openEditor, tab, begin, save, flush, output, exceptions });
   } else if (process.argv.includes("--bom-comments")) {

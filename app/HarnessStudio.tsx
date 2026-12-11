@@ -60,6 +60,7 @@ import {
 import YAML from "yaml";
 import { ProjectFilesDialog } from "./ProjectFilesDialog";
 import { BomPreview } from "./BomPreview";
+import { AssemblyOverview } from "./AssemblyOverview";
 import { RevisionHistoryView } from "./RevisionHistoryView";
 import { applyRevisionHistoryChange, REVISION_LENGTH, type RevisionHistoryChange } from "./revision-history";
 import { DocumentViewer, PdfDocumentContent } from "./ProjectFileViewer";
@@ -276,7 +277,7 @@ import {
 import { bindTopologyWheelZoom, scrollForZoomAnchor, topologyWheelZoom, viewportZoomAnchor, type ViewportZoomAnchor } from "./topology-zoom";
 import { HarnessSchematic, HarnessViewTabs } from "./HarnessSchematic";
 import {
-  DEFAULT_REPORT_EXPORT_OPTIONS, shouldIncludeHarnessSchematic, shouldIncludeRevisionHistory, type ReportExportOptions,
+  DEFAULT_REPORT_EXPORT_OPTIONS, shouldIncludeAssemblyOverview, shouldIncludeHarnessAssemblyDrawing, shouldIncludeHarnessSchematic, shouldIncludeRevisionHistory, type ReportExportOptions,
 } from "./report-export-options";
 
 interface ValidationResult {
@@ -952,7 +953,9 @@ export function HarnessStudio() {
   const [zoom, setZoom] = useState(0.9);
   const [schematicView, setSchematicView] = useState(false);
   const [revisionHistoryOpen, setRevisionHistoryOpen] = useState(false);
-  const topologyHidden = schematicView || revisionHistoryOpen;
+  const [assemblyOverview, setAssemblyOverview] = useState<"closed" | "open" | "hidden">("closed");
+  const assemblyOverviewOpen = assemblyOverview === "open";
+  const topologyHidden = schematicView || revisionHistoryOpen || assemblyOverviewOpen;
   const [showGrid, setShowGrid] = useState(true);
   const [snapToGridEnabled, setSnapToGridEnabled] = useState(true);
   const [topologyNoteRects, setTopologyNoteRects] = useState<LayoutRect[]>([]);
@@ -1009,9 +1012,12 @@ export function HarnessStudio() {
   const [reportExportOptions, setReportExportOptions] = useState<ReportExportOptions>({ ...DEFAULT_REPORT_EXPORT_OPTIONS });
   const previewStale = pdfPreview !== null && (pdfPreview.project !== project ||
     shouldIncludeHarnessSchematic(pdfPreview.options) !== shouldIncludeHarnessSchematic(reportExportOptions) ||
-    shouldIncludeRevisionHistory(pdfPreview.options) !== shouldIncludeRevisionHistory(reportExportOptions));
+    shouldIncludeRevisionHistory(pdfPreview.options) !== shouldIncludeRevisionHistory(reportExportOptions) ||
+    shouldIncludeAssemblyOverview(pdfPreview.options) !== shouldIncludeAssemblyOverview(reportExportOptions) ||
+    shouldIncludeHarnessAssemblyDrawing(pdfPreview.options) !== shouldIncludeHarnessAssemblyDrawing(reportExportOptions));
   const [onshapeExportOpen, setOnshapeExportOpen] = useState(false);
   const [bomPreviewRows, setBomPreviewRows] = useState<BomRow[] | null>(null);
+  const [bomPreviewItem, setBomPreviewItem] = useState<number>();
   const [onshapeLengthImport, setOnshapeLengthImport] = useState<{ file: OnshapeLengthFile; filename: string } | null>(null);
   const [onshapeWarningsAcknowledged, setOnshapeWarningsAcknowledged] =
     useState(false);
@@ -1022,6 +1028,7 @@ export function HarnessStudio() {
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [projectFilesOpen, setProjectFilesOpen] = useState(false);
   const [propertyEditorOpen, setPropertyEditorOpen] = useState(false);
+  const [propertyEditorComponentId, setPropertyEditorComponentId] = useState<string>();
   const [identityClipboard, setIdentityClipboard] = useState<PartIdentitySnapshot | null>(null);
   const [identityTargetId, setIdentityTargetId] = useState<string | null>(null);
   const [harnessView, setHarnessView] = useState<"notes" | "images">("notes");
@@ -1492,10 +1499,14 @@ export function HarnessStudio() {
       setTopologyNoteRects([]);
       setOnshapeLengthImport(null);
       setPropertyEditorOpen(false);
+      setPropertyEditorComponentId(undefined);
+      setBomPreviewRows(null);
+      setBomPreviewItem(undefined);
       setIdentityClipboard(null);
       setIdentityTargetId(null);
       setSchematicView(false);
       setRevisionHistoryOpen(false);
+      setAssemblyOverview("closed");
       setAutosaveBlocked(false);
       setPendingPort(null);
       setDirty(markDirty);
@@ -1608,7 +1619,7 @@ export function HarnessStudio() {
         target?.tagName === "INPUT" ||
         target?.tagName === "TEXTAREA" ||
         target?.tagName === "SELECT";
-      if (revisionHistoryOpen && isEditing) return;
+      if ((revisionHistoryOpen || assemblyOverviewOpen) && isEditing) return;
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "z") {
         event.preventDefault();
         if (event.shiftKey) redo();
@@ -1668,6 +1679,7 @@ export function HarnessStudio() {
   }, [
     topologyHidden,
     revisionHistoryOpen,
+    assemblyOverviewOpen,
     projectFilesOpen,
     pdfPreview,
     bomPreviewRows,
@@ -3105,11 +3117,30 @@ export function HarnessStudio() {
     if (!visible && outputActiveRef.current) {
       setSchematicView(false);
       setRevisionHistoryOpen(false);
+      setAssemblyOverview(current => current === "open" ? "hidden" : current);
     }
     outputActiveRef.current = false;
     setShowWireVizOutput(visible);
     void writeLocalDocument(WIREVIZ_OUTPUT_VISIBILITY_KEY, visible).catch(() => {
       setNotice("The WireViz Output preference could not be saved.");
+    });
+  };
+
+  const openAssemblyOverview = () => {
+    setSchematicView(false);
+    setRevisionHistoryOpen(false);
+    setAssemblyOverview("open");
+  };
+  const showAssemblyComponent = (componentId?: string, edit = false) => {
+    setAssemblyOverview("hidden");
+    setSchematicView(false);
+    if (!componentId) return;
+    selectOnly(componentId);
+    setPendingPort(null);
+    window.requestAnimationFrame(() => {
+      canvasScrollRef.current?.querySelector(`[data-topology-component="${CSS.escape(componentId)}"]`)
+        ?.scrollIntoView({ block: "center", inline: "center" });
+      if (edit) document.querySelector<HTMLElement>(".inspector-heading h2")?.focus({ preventScroll: true });
     });
   };
 
@@ -3170,6 +3201,7 @@ export function HarnessStudio() {
               <button role="menuitem" onClick={(event) => {
                 const details = event.currentTarget.closest("details");
                 if (details) details.open = false;
+                setPropertyEditorComponentId(undefined);
                 setPropertyEditorOpen(true);
               }}><FileSpreadsheet size={15} /> Property Editor</button>
               <button type="button" role="menuitemcheckbox" aria-checked={showWireVizOutput === true}
@@ -3263,6 +3295,12 @@ export function HarnessStudio() {
               <label><input type="checkbox" checked={shouldIncludeRevisionHistory(reportExportOptions)}
                 disabled={reportExporting || pdfExporting}
                 onChange={(event) => { const includeRevisionHistory = event.target.checked; setReportExportOptions(previous => ({ ...previous, includeRevisionHistory })); }} />Include Revision History</label>
+              <label><input type="checkbox" checked={shouldIncludeAssemblyOverview(reportExportOptions)}
+                disabled={reportExporting || pdfExporting}
+                onChange={(event) => { const includeAssemblyOverview = event.target.checked; setReportExportOptions(previous => ({ ...previous, includeAssemblyOverview })); }} />Include Assembly Overview</label>
+              <label><input type="checkbox" checked={shouldIncludeHarnessAssemblyDrawing(reportExportOptions)}
+                disabled={reportExporting || pdfExporting}
+                onChange={(event) => { const includeHarnessAssemblyDrawing = event.target.checked; setReportExportOptions(previous => ({ ...previous, includeHarnessAssemblyDrawing })); }} />Include Harness Assembly Drawing</label>
               {pdfExporting && <p role="status">Generating PDF report…</p>}
               {pdfError && <p role="alert">{pdfError}</p>}
               <div className="report-export-actions">
@@ -3274,6 +3312,7 @@ export function HarnessStudio() {
                 const issues = resolvePurchasedAssemblies(project).errors;
                 if (issues.length) { setNotice(issues.join(" ")); return; }
                 event.currentTarget.closest("details")!.open = false;
+                setBomPreviewItem(undefined);
                 setBomPreviewRows(buildBomRows(project));
               }}><FileSpreadsheet size={14} /> Preview BOM</button>
             </div>
@@ -3500,7 +3539,7 @@ export function HarnessStudio() {
           <div className="canvas-toolbar">
             <div className="canvas-context">
               <span className="status-dot" />
-              <HarnessViewTabs schematic={false} onChange={setSchematicView} />
+              <HarnessViewTabs schematic={false} onChange={setSchematicView} onAssembly={openAssemblyOverview} />
               <span>
                 {project.components.length} components · {project.links.length}{" "}
                 terminations
@@ -3799,6 +3838,7 @@ export function HarnessStudio() {
                         }
                       }}
                       data-testid={`node-${node.designator}`}
+                      data-topology-component={node.id}
                     >
                       <div
                         className="node-header"
@@ -4102,8 +4142,14 @@ export function HarnessStudio() {
 
         {schematicView && <HarnessSchematic key={project.projectId} project={project}
           onLayoutChange={schematicLayout => commitProject({ ...project, schematicLayout }, "Harness Schematic layout updated.")}
-          onTopology={() => setSchematicView(false)} onUndo={undo} onRedo={redo}
+          onTopology={() => setSchematicView(false)} onAssembly={openAssemblyOverview} onUndo={undo} onRedo={redo}
           canUndo={historyState.canUndo} canRedo={historyState.canRedo} />}
+
+        {assemblyOverview !== "closed" && <AssemblyOverview key={project.projectId} project={project} visible={assemblyOverviewOpen}
+          onTopology={showAssemblyComponent}
+          onSchematic={() => { setAssemblyOverview("hidden"); setSchematicView(true); }}
+          onPropertyEditor={id => { setPropertyEditorComponentId(id); setPropertyEditorOpen(true); }}
+          onBom={(item, rows) => { setBomPreviewItem(item); setBomPreviewRows(rows); }} />}
 
         {revisionHistoryOpen && <RevisionHistoryView revision={project.revision} revisionHistory={project.revisionHistory}
           onChange={updateRevisionHistory} onBack={() => setRevisionHistoryOpen(false)} />}
@@ -4112,7 +4158,7 @@ export function HarnessStudio() {
           <div className="panel-heading inspector-heading">
             <div>
               <span className="eyebrow">Inspect</span>
-              <h2>
+              <h2 tabIndex={-1}>
                 {selectedIds.length > 1
                   ? `${selectedIds.length} selected`
                   : selected
@@ -5379,7 +5425,7 @@ export function HarnessStudio() {
           setIdentityTargetId(null);
         }} />}
 
-      {propertyEditorOpen && <PropertyEditorDialog key={project.projectId} project={project}
+      {propertyEditorOpen && <PropertyEditorDialog key={project.projectId} project={project} initialComponentId={propertyEditorComponentId}
         identityClipboard={identityClipboard} onCopyIdentity={copyPartIdentity}
         onClose={() => setPropertyEditorOpen(false)} onUpdate={updateProject}
         onUndo={undo} onRedo={redo} canUndo={historyState.canUndo} canRedo={historyState.canRedo}
@@ -5392,9 +5438,9 @@ export function HarnessStudio() {
           setOnshapeLengthImport(null);
         }} />}
 
-      {bomPreviewRows && <BomPreview rows={bomPreviewRows} onClose={() => {
+      {bomPreviewRows && <BomPreview rows={bomPreviewRows} item={bomPreviewItem} onClose={() => {
         setBomPreviewRows(null);
-        reportSettingsRef.current?.querySelector("summary")?.focus();
+        if (!assemblyOverviewOpen) reportSettingsRef.current?.querySelector("summary")?.focus();
       }} onDownload={downloadBom} />}
 
       {onshapeExportOpen && (

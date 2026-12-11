@@ -31,8 +31,9 @@ import { PURCHASED_ASSEMBLY_COLUMNS } from "./purchased-assembly-report.ts";
 import { ADDITIONAL_COMPONENT_ENTRY_COLUMN } from "./report-additional-components.ts";
 import { renderSchematicSvg, SCHEMATIC_LOCATION_NOTE, type HarnessSchematicScene, type PlacedSchematicAnnotation } from "./schematic-scene.ts";
 import type { Bounds } from "./workspace-bounds.ts";
-import { shouldIncludeHarnessSchematic, shouldIncludeRevisionHistory, type ReportExportOptions } from "./report-export-options.ts";
+import { shouldIncludeAssemblyOverview, shouldIncludeHarnessAssemblyDrawing, shouldIncludeHarnessSchematic, shouldIncludeRevisionHistory, type ReportExportOptions } from "./report-export-options.ts";
 import { REVISION_HISTORY_COLUMNS } from "./revision-history-report.ts";
+import type { ReportAssemblyComponent, ReportAssemblyLine } from "./assembly-overview-report.ts";
 import {
   PDF_COLORS,
   PDF_STYLES,
@@ -423,6 +424,46 @@ export function pdfWireColorCell(code: string, noWrap = false): Content {
     ],
     columnGap: 3,
   };
+}
+
+const ASSEMBLY_HEADING_LAYOUT = {
+  hLineWidth: () => 0, vLineWidth: () => 0,
+  paddingTop: () => 3, paddingBottom: () => 3, paddingLeft: () => 6, paddingRight: () => 6,
+};
+
+function assemblyLine(line: ReportAssemblyLine, primary: boolean): Content {
+  const description = line.description ? ` — ${line.description}` : "";
+  const facts = [line.color ? getWireColorDisplay(line.color) : "", ...line.facts].filter(Boolean);
+  const label = { text: [{ text: line.label, bold: primary }, { text: description + facts.map(fact => ` · ${fact}`).join("") }] };
+  const body: Content = line.color ? { columns: [pdfWireColorSwatch(line.color), { ...label, width: "*" }], columnGap: 3 } : label;
+  if (!primary) return { stack: [body], margin: [6 + line.depth * 12, 1, 6, 1] };
+  return {
+    table: { widths: ["*"], body: [[{ stack: [body], fillColor: PDF_COLORS.note }]] },
+    layout: ASSEMBLY_HEADING_LAYOUT,
+    margin: [0, 4, 0, 1],
+  };
+}
+
+function assemblyOverviewContent(components: readonly ReportAssemblyComponent[], context: PdfTableContext): Content[] {
+  const area = getPdfPageContentArea(context.orientation, context);
+  const fontSize = 9;
+  const lineHeight = (context.fontMetrics?.lineHeight(fontSize) ?? fontSize * 1.4) * 1.1;
+  const estimatedHeight = (line: ReportAssemblyLine) => {
+    const width = Math.max(12, area.width - 16 - line.depth * 12 - (line.color ? 31 : 0));
+    const text = [line.label, line.description, line.color && getWireColorDisplay(line.color), ...line.facts].filter(Boolean).join(" · ");
+    return wrapPdfCellText(text, width, fontSize, context.fontMetrics, true).length * lineHeight + (line.depth ? 2 : 11);
+  };
+  return components.flatMap((component, index) => {
+    const rows = [component.heading, ...component.children];
+    const contents = rows.map((row, rowIndex) => assemblyLine(row, rowIndex === 0));
+    // Let long groups flow, keeping the heading and first child together.
+    const keep = rows.length <= 7 && rows.reduce((height, row) => height + estimatedHeight(row), 0) < area.height * 0.45
+      ? rows.length : Math.min(rows.length, 2);
+    const prefix = [...(index === 0 ? [heading("Assembly Overview")] : []), ...contents.slice(0, keep)];
+    const height = rows.slice(0, keep).reduce((total, row) => total + estimatedHeight(row), index === 0 ? 34 : 0);
+    // A very tall heading or child must remain breakable to retain all of its text.
+    return [...(height < area.height - 16 ? [{ stack: prefix, unbreakable: true } satisfies Content] : prefix), ...contents.slice(keep)];
+  });
 }
 
 function pdfConnectionMappingConductorCell(
@@ -1079,6 +1120,17 @@ export function buildHarnessPdfDocument(
         },
   );
 
+  if (includeDiagram && shouldIncludeHarnessAssemblyDrawing(options)) {
+    model.assemblyDrawing.forEach((sheet, index) => {
+      const svg = includeImages ? sheet.svg : sheet.svgWithoutPhotos;
+      const layout = choosePdfDiagramLayout(svg, options);
+      content.push({
+        ...heading(index ? `Harness Assembly Drawing · Sheet ${index + 1}` : "Harness Assembly Drawing", "before"),
+        pageOrientation: layout.pageOrientation,
+      }, { svg, fit: layout.fit, alignment: "center" });
+    });
+  }
+
   if (model.schematic && shouldIncludeHarnessSchematic(options)) content.push(...schematicContent(model.schematic, options.includeSchematic ?? includeDiagram, portrait));
 
   content.push({
@@ -1142,6 +1194,10 @@ export function buildHarnessPdfDocument(
   content.push(
     table(sortBomRows(model.bomRows), REPORT_BOM_COLUMNS, "No BOM items are defined.", landscape),
   );
+
+  if (model.assemblyOverview.length && shouldIncludeAssemblyOverview(options)) {
+    content.push(...assemblyOverviewContent(model.assemblyOverview, landscape));
+  }
 
   if (model.project.notes.trim()) {
     content.push({
